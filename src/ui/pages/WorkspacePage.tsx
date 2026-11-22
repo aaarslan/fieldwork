@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import type {
   CompactPack,
   InvestigationRecord,
@@ -15,8 +15,8 @@ import {
   WeeklyTrendChart,
 } from "@/ui/components/Charts"
 import { DecisionBrief } from "@/ui/components/DecisionBrief"
+import { EvidencePath } from "@/ui/components/EvidencePath"
 import { EvidenceInspector } from "@/ui/components/EvidenceInspector"
-import { GraphCanvas } from "@/ui/components/GraphCanvas"
 import { NarrativeView } from "@/ui/components/NarrativeView"
 import { PlaybackBar } from "@/ui/components/PlaybackBar"
 import {
@@ -30,6 +30,8 @@ import {
   parseDeepLink,
   type WorkspaceTab,
 } from "@/ui/lib/router"
+
+const GraphCanvas = lazy(() => import("@/ui/components/GraphCanvas").then((module) => ({ default: module.GraphCanvas })))
 
 interface WorkspacePageProps {
   runId: string
@@ -210,10 +212,12 @@ export function WorkspacePage({ runId, search }: WorkspacePageProps) {
     )
   }
 
-  const selectedNode =
+  const inspectedNode =
     graph.nodes.find((n) => n.id === selectedNodeId) ??
-    fullGraph?.nodes.find((n) => n.id === selectedNodeId) ??
-    null
+    fullGraph?.nodes.find((n) => n.id === selectedNodeId)
+  const selectedNode = inspectedNode && inspectedNode.introducedAtSeq <= playbackSeq
+    ? inspectedNode
+    : null
 
   const modeBadge =
     activeRecord.trace.executionMode === "recorded-model"
@@ -243,7 +247,7 @@ export function WorkspacePage({ runId, search }: WorkspacePageProps) {
     }))
   }
 
-  const inspectCanary = (id: string) => {
+  const inspectFinding = (id: string) => {
     setIsPlaying(false)
     setPlaybackSeq(maxSeq)
     setSelectedNodeId(id)
@@ -308,8 +312,12 @@ export function WorkspacePage({ runId, search }: WorkspacePageProps) {
           record={activeRecord}
           rolloutExcluded={excludedSet.has("deployments_flags")}
           onToggleRollout={() => toggleSource("deployments_flags")}
-          onInspectCanary={inspectCanary}
+          onInspectCanary={inspectFinding}
         />
+      )}
+
+      {activeRecord.trace.executionMode === "recorded-model" && runId === "main-orchestrated" && (activeTab === "canvas" || activeTab === "narrative") && (
+        <EvidencePath record={activeRecord} onInspect={inspectFinding} />
       )}
 
       <div className="fw-ws-controls">
@@ -450,25 +458,28 @@ export function WorkspacePage({ runId, search }: WorkspacePageProps) {
                 </div>
               </aside>
 
-              <GraphCanvas
-                graph={graph}
-                playbackSeq={playbackSeq}
-                isPlaying={isPlaying}
-                selectedNodeId={selectedNodeId}
-                searchQuery={searchQuery}
-                typeFilter={typeFilter}
-                graphMode={graphMode}
-                totalFullNodeCount={fullGraph?.nodes.length ?? graph.nodes.length}
-                onToggleGraphMode={() =>
-                  setGraphMode((m) => (m === "focused" ? "full" : "focused"))
-                }
-                onSelectNode={setSelectedNodeId}
-                onFocusInspector={() => inspectorRef.current?.focus()}
-              />
+              <Suspense fallback={<div className="fw-canvas-shell" aria-busy="true">Opening the evidence canvas…</div>}>
+                <GraphCanvas
+                  graph={graph}
+                  playbackSeq={playbackSeq}
+                  isPlaying={isPlaying}
+                  selectedNodeId={selectedNodeId}
+                  searchQuery={searchQuery}
+                  typeFilter={typeFilter}
+                  graphMode={graphMode}
+                  totalFullNodeCount={fullGraph?.nodes.length ?? graph.nodes.length}
+                  onToggleGraphMode={() =>
+                    setGraphMode((m) => (m === "focused" ? "full" : "focused"))
+                  }
+                  onSelectNode={setSelectedNodeId}
+                  onFocusInspector={() => inspectorRef.current?.focus()}
+                />
+              </Suspense>
 
               <EvidenceInspector
                 record={activeRecord}
                 selectedNode={selectedNode}
+                showFinalRecommendation={playbackSeq >= maxSeq}
                 excludedSources={excludedSet}
                 decisionApprovals={decisionApprovals}
                 onRecordDecision={handleRecordDecision}

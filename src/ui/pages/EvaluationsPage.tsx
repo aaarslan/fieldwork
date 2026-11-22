@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import type { EvalReport } from "@/domain/schemas"
+import { VerifierLab } from "@/ui/components/VerifierLab"
 import { loadEvalReport } from "@/ui/lib/data-loader"
 
 export function EvaluationsPage() {
@@ -54,6 +55,8 @@ export function EvaluationsPage() {
         checks. Small-sample fixture results are reported directly without extrapolating
         general model accuracy.
       </p>
+
+      <VerifierLab />
 
       {loading && (
         <div className="fw-card" aria-busy="true">

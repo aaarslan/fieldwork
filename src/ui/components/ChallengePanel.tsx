@@ -32,11 +32,11 @@ const SOURCE_LABELS: { id: SourceId; label: string; effect: string }[] = [
 ]
 
 const HYPOTHESIS_CHOICES: { value: "" | HypothesisCategory; label: string }[] = [
-  { value: "", label: "Default verified priority" },
-  { value: "release_regression", label: "Treat v4.18 Entra SSO regression as primary" },
-  { value: "mix_shift", label: "Treat paid-social mix shift as primary" },
-  { value: "instrumentation_duplicate", label: "Treat SDK duplicate signups as primary" },
-  { value: "pricing_or_checklist_red_herring", label: "Treat checklist / pricing change as primary" },
+  { value: "", label: "No alternate check selected" },
+  { value: "release_regression", label: "Check the Entra rollout" },
+  { value: "mix_shift", label: "Check paid-social mix shift" },
+  { value: "instrumentation_duplicate", label: "Check duplicate signups" },
+  { value: "pricing_or_checklist_red_herring", label: "Check checklist and pricing changes" },
 ]
 
 export function ChallengePanel({
@@ -51,6 +51,7 @@ export function ChallengePanel({
   const windowDays = cf.assumptions?.windowDays ?? 14
   const weeks = cf.comparisonWindowWeeks ?? 4
   const primaryHyp = cf.primaryHypothesisCategory ?? ""
+  const alternateClaim = activeRecord.claims.find((claim) => claim.category === primaryHyp)
 
   const toggleSource = (id: SourceId) => {
     const next = new Set(excluded)
@@ -220,7 +221,7 @@ export function ChallengePanel({
 
           <div>
             <label htmlFor="fw-cf-primary" className="mono" style={{ display: "block", fontSize: "0.75rem", fontWeight: 700, marginBottom: 4 }}>
-              TEST ALTERNATIVE PRIMARY EXPLANATION
+              CHECK A COMPETING EXPLANATION
             </label>
             <select
               id="fw-cf-primary"
@@ -242,6 +243,14 @@ export function ChallengePanel({
           </div>
         </div>
       </div>
+
+      {primaryHyp && (
+        <section className="fw-card-flat" style={{ marginTop: 14 }}>
+          <h3 className="fw-h3">Competing explanation</h3>
+          <p>{alternateClaim?.verifierChecks.find((check) => check.rule === "deterministic-category-rule")?.detail ?? "No matching claim was recorded for this explanation."}</p>
+          <p>Checking a different explanation does not change what evidence the recorded recommendation requires.</p>
+        </section>
+      )}
 
       <div className="fw-card-flat" style={{ marginTop: 14 }}>
         <h3 className="fw-h3">Recomputed claim verdicts</h3>

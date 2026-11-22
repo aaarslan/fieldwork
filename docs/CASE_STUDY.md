@@ -33,6 +33,11 @@ Real testing surfaced two subtle verifier lessons:
 ### 4. Interactive evidence canvas with stable layout and real counterfactuals
 The React Flow graph is derived strictly from the validated `InvestigationRecord`, laid out once with `@dagrejs/dagre` (left-to-right) so playback scrubbing reveals nodes by recorded `seq` with zero layout jumps. Removing a source or toggling signup deduplication re-runs `recomputeRecord()` client-side against `public/data/main.json`, updating every observation, claim verdict, and recommendation posture live. On viewports below `760px`, Fieldwork defaults to an accessible Narrative reading flow instead of shrinking a desktop graph onto a phone screen.
 
+### 5. Preserve what a recommendation depends on
+The evidence walk reads recorded or recomputed observations for the overall drop, mix adjustment, concurrent rollout, and control. Selecting another explanation can run an additional check, but cannot replace the registered prerequisites for the original action. Missing observations and missing prerequisite claims fail closed. Numeric verification distinguishes rates from percentage-point changes, checks explicit signs and simple directional phrasing, and matches both stated confidence-interval endpoints to one cited interval. It is not a general evaluator of arbitrary statistical prose.
+
+The November 22 recording and live evaluation grades remain historical artifacts. These subsequent verifier changes were checked deterministically and in the local replay, not by rerunning the paid evaluation suite.
+
 ## Remaining Limits
 - Synthetic single-company dataset (Kestrel); not a production customer deployment.
 - Public preview runs replay-only by design (`POST /api/live/runs` returns `503` without local server secrets).

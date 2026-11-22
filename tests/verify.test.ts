@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { generatePackAndTruth } from "@/data/generator"
 import { runNamedTest } from "@/analysis/tests"
-import { verifyClaimsDeterministically } from "@/verify/claims"
+import { verifyClaimsDeterministically, verifyNumbersAgainstObservations } from "@/verify/claims"
 import { evaluateCategoryRule } from "@/verify/rules"
 import { recomputeRecord } from "@/verify/recompute"
 import type { InvestigationRecord, Observation, Recommendation } from "@/domain/schemas"
@@ -51,6 +51,22 @@ describe("deterministic claim verification and counterfactual recompute", () => 
     expect(evaluateCategoryRule("mix_shift", duplicateObservations, duplicatePack, new Set(["deployments_flags"])).status).toBe("supported")
   })
 
+  it("does not confuse rates, signed changes, denominators, or confidence intervals", () => {
+    const check = (text: string) => verifyNumbersAgainstObservations(text, [t5Obs]).passed
+    expect(check("Entra completion fell by 42.0 pp from 64.9% (24/37) to 22.9% (8/35).")).toBe(true)
+    expect(check("Exposed −42.0 percentage points (95% CI −59.1 to −19.2 pp).")).toBe(true)
+    for (const text of [
+      "Completion increased by 42.0 pp.",
+      "Completion changed by +42.0 pp.",
+      "Completion fell by +42.0 pp.",
+      "The exposed rate was 42.0%.",
+      "The exposed rate was 35%.",
+      "The change was 22.9 pp.",
+      "Completion was 22.9% (8/37).",
+      "95% CI −49.1 to −19.2 pp.",
+    ]) expect(check(text), text).toBe(false)
+  })
+
   it("passes grounded claims and rejects missing evidence IDs, wrong numbers, and unsupported causal claims", () => {
     const valid = verifyClaimsDeterministically({
       rawClaims: [
@@ -95,7 +111,7 @@ describe("deterministic claim verification and counterfactual recompute", () => 
           category: "release_regression",
           text: "Release caused an outage.",
           isQuasiExperimental: true,
-          evidenceIds: [],
+          evidenceIds: ["obs-t5-canary", "not-in-the-record"],
           introducedAtSeq: 18,
         },
         {
@@ -246,6 +262,37 @@ describe("deterministic claim verification and counterfactual recompute", () => 
     expect(
       noFlags.observations.find((o) => o.id === "obs-t5-canary")?.status
     ).toBe("unavailable")
+
+    const duplicatePack = generatePackAndTruth("duplicates").pack
+    const overlapping = (["T3", "T4", "T5", "T10"] as const)
+      .flatMap((test) => runNamedTest(duplicatePack, test).observations)
+    const mixClaim = {
+      ...baseRecord.claims[0]!,
+      id: "claim-mix",
+      category: "mix_shift" as const,
+      evidenceIds: ["obs-t3-mix"],
+      text: "Signup mix explains some of the change.",
+    }
+    const alternate = recomputeRecord({
+      ...baseRecord,
+      observations: overlapping,
+      claims: [...baseRecord.claims, mixClaim],
+    }, duplicatePack, {
+      excludedSources: ["deployments_flags"],
+      primaryHypothesisCategory: "mix_shift",
+    })
+    expect(alternate.claims.find((claim) => claim.id === "claim-mix")?.status).toBe("supported")
+    expect(alternate.recommendations[0]).toMatchObject({
+      title: sampleRec.title,
+      requiresClaims: ["claim-release"],
+      strength: "withhold",
+    })
+
+    const missingPrerequisite = recomputeRecord({
+      ...baseRecord,
+      recommendations: [{ ...sampleRec, requiresClaims: ["claim-release", "unrecorded-claim"] }],
+    }, pack)
+    expect(missingPrerequisite.recommendations[0]?.strength).toBe("withhold")
 
     const noDedup = recomputeRecord(baseRecord, pack, {
       assumptions: { dedupSignups: false },

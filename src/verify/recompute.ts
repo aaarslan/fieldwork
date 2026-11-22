@@ -167,21 +167,6 @@ export function recomputeRecord(
     }
   }
 
-  // Re-verify all claims deterministically
-  const baseRecommendations = primaryCategory
-    ? record.recommendations.map((rec) => {
-        const matchingClaim = record.claims.find(
-          (c) => c.category === primaryCategory
-        )
-        if (!matchingClaim) return rec
-        return {
-          ...rec,
-          requiresClaims: [matchingClaim.id],
-          title: `Challenge primary hypothesis: ${matchingClaim.category}`,
-        }
-      })
-    : record.recommendations
-
   const verified = verifyClaimsDeterministically({
     rawClaims: record.claims.map((c) => ({
       id: c.id,
@@ -193,7 +178,7 @@ export function recomputeRecord(
       introducedAtSeq: c.introducedAtSeq,
     })),
     observations: updatedObservations,
-    recommendations: baseRecommendations,
+    recommendations: record.recommendations,
     pack,
     excludedSources: excludedSet,
   })

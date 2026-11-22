@@ -21,148 +21,114 @@ export interface RawClaimInput {
   introducedAtSeq: number
 }
 
-export function extractCitedObservationNumbers(observations: Observation[]): number[] {
-  const nums: number[] = []
-  for (const obs of observations) {
-    for (const r of obs.rows) {
-      nums.push(r.numerator, r.denominator)
-      if (r.rate !== null) {
-        nums.push(r.rate * 100)
-      }
-      if (r.wilson95) {
-        nums.push(r.wilson95[0] * 100, r.wilson95[1] * 100)
-      }
+const MATCH_TOLERANCE = 0.25
+const DOWN = /^(?:declin\w*|decreas\w*|drop\w*|fell|fall\w*|lower(?:ed)?|down|reduc\w*)\b/i
+const UP = /^(?:increas\w*|ris\w*|rose|higher|up|gain\w*|rais\w*)\b/i
+
+function citedMeasurements(observations: Observation[]) {
+  const rates: number[] = []
+  const changes: number[] = []
+  const rateIntervals: [number, number][] = []
+  const changeIntervals: [number, number][] = []
+  const fractions = new Set<string>()
+  let hasCanary = false
+
+  for (const observation of observations) {
+    if (observation.status !== "ok" && observation.status !== "stale") continue
+    for (const row of observation.rows) {
+      fractions.add(`${row.numerator}/${row.denominator}`)
+      if (row.rate !== null) rates.push(row.rate * 100)
+      if (row.wilson95) rateIntervals.push([row.wilson95[0] * 100, row.wilson95[1] * 100])
     }
-    if (obs.comparison) {
-      const c = obs.comparison
-      nums.push(
-        c.numeratorA,
-        c.denominatorA,
-        c.numeratorB,
-        c.denominatorB,
-        c.rateA * 100,
-        c.rateB * 100,
-        c.diffPp,
-        Math.abs(c.diffPp),
-        c.newcombe95[0],
-        c.newcombe95[1]
-      )
+    if (observation.comparison) {
+      const { comparison } = observation
+      fractions.add(`${comparison.numeratorA}/${comparison.denominatorA}`)
+      fractions.add(`${comparison.numeratorB}/${comparison.denominatorB}`)
+      rates.push(comparison.rateA * 100, comparison.rateB * 100)
+      changes.push(comparison.diffPp)
+      changeIntervals.push(comparison.newcombe95)
+      if (observation.testId === "T5") hasCanary = true
     }
-    if (obs.mixAdjusted) {
-      const m = obs.mixAdjusted
-      nums.push(
-        m.rawPreRate * 100,
-        m.rawPostRate * 100,
-        m.adjustedPostRate * 100,
-        m.rawDiffPp,
-        Math.abs(m.rawDiffPp),
-        m.adjustedDiffPp,
-        Math.abs(m.adjustedDiffPp),
-        m.mixExplainedPp,
-        Math.abs(m.mixExplainedPp),
-        m.residualPp,
-        Math.abs(m.residualPp)
-      )
+    if (observation.mixAdjusted) {
+      const mix = observation.mixAdjusted
+      rates.push(mix.rawPreRate * 100, mix.rawPostRate * 100, mix.adjustedPostRate * 100)
+      changes.push(mix.rawDiffPp, mix.adjustedDiffPp, mix.mixExplainedPp, mix.residualPp)
     }
   }
-  return nums
+
+  return { rates, changes, rateIntervals, changeIntervals, fractions, hasCanary }
 }
 
-export function extractNumericClaims(text: string): {
-  percentagesAndPps: number[]
-  fractions: [number, number][]
-} {
-  const percentagesAndPps: number[] = []
-  const fractions: [number, number][] = []
+function direction(prefix: string, suffix: string) {
+  const trailingVerb = prefix.match(/([a-z]+)\s+(?:by\s+|of\s+)?(?:about\s+|approximately\s+|roughly\s+)?$/i)?.[1] ?? ""
+  if (DOWN.test(trailingVerb) || DOWN.test(suffix.trimStart())) return -1
+  if (UP.test(trailingVerb) || UP.test(suffix.trimStart())) return 1
+  return 0
+}
 
-  // Match signed or unsigned percentages and pp values (e.g. 49.8%, -9.4 pp, +3.2pp)
-  // Ignore statistical CI level descriptors ("95% CI", "95% Newcombe", "95% Wilson", "95% confidence")
-  // and feature-flag rollout labels ("50% rollout", "50% canary", "100% rollout").
-  const pctRe = /([+-]?\d+(?:\.\d+)?)\s*(%|pp\b)(?:\s+([a-zA-Z]+))?/gi
-  let m: RegExpExecArray | null
-  while ((m = pctRe.exec(text)) !== null) {
-    const val = Number(m[1])
-    const unit = m[2]!.toLowerCase()
-    const nextWord = (m[3] ?? "").toLowerCase()
-    if (
-      unit === "%" &&
-      val === 95 &&
-      (nextWord === "ci" ||
-        nextWord === "newcombe" ||
-        nextWord === "wilson" ||
-        nextWord === "confidence" ||
-        nextWord === "interval")
-    ) {
-      continue
-    }
-    if (
-      unit === "%" &&
-      (val === 50 || val === 100) &&
-      (nextWord === "rollout" ||
-        nextWord === "canary" ||
-        nextWord === "bucket" ||
-        nextWord === "exposure" ||
-        nextWord === "of")
-    ) {
-      continue
-    }
-    percentagesAndPps.push(val)
-  }
-
-  // Match n/d fractions including comma-formatted integers like 931/1,876
-  const fracRe = /\b(\d[\d,]*)\s*\/\s*(\d[\d,]*)\b/g
-  while ((m = fracRe.exec(text)) !== null) {
-    const num = Number(m[1]!.replaceAll(",", ""))
-    const den = Number(m[2]!.replaceAll(",", ""))
-    if (Number.isFinite(num) && Number.isFinite(den) && den > 0) {
-      fractions.push([num, den])
-    }
-  }
-
-  return { percentagesAndPps, fractions }
+function sameNumber(a: number, b: number) {
+  return Math.abs(a - b) <= MATCH_TOLERANCE
 }
 
 export function verifyNumbersAgainstObservations(
   text: string,
   citedObservations: Observation[]
-): { passed: boolean; unmatched: string[] } {
-  if (citedObservations.length === 0) {
-    const { percentagesAndPps, fractions } = extractNumericClaims(text)
-    if (percentagesAndPps.length > 0 || fractions.length > 0) {
-      return { passed: false, unmatched: ["no cited observations for numeric claims"] }
-    }
-    return { passed: true, unmatched: [] }
-  }
-
-  const allowedNums = extractCitedObservationNumbers(citedObservations)
-  const { percentagesAndPps, fractions } = extractNumericClaims(text)
+): { passed: boolean; unmatched: string[]; checked: number } {
+  const cited = citedMeasurements(citedObservations)
   const unmatched: string[] = []
+  let checked = 0
+  let normalized = text.replaceAll("−", "-").replaceAll(/[–—]/g, "-")
+  const unitPattern = String.raw`%|pp\b|percentage[ -]points?\b`
+  const valuePattern = String.raw`[+-]?\d+(?:\.\d+)?`
+  const intervalPattern = new RegExp(
+    String.raw`(?:95\s*%\s*(?:(?:newcombe|wilson)\s+)?(?:CI|confidence interval|interval)\s*:?\s*)[\[(]?(?<lower>${valuePattern})\s*%?\s*(?:,|to|-)\s*(?<upper>${valuePattern})\s*[\])]?(?:\s*(?<unit>${unitPattern}))?`,
+    "gi"
+  )
 
-  for (const val of percentagesAndPps) {
-    const matched = allowedNums.some(
-      (n) => Math.abs(n - val) <= 0.25 || Math.abs(n + val) <= 0.25
-    )
-    if (!matched) {
-      unmatched.push(`${val}%/pp`)
+  normalized = normalized.replace(intervalPattern, (match: string, ...args: unknown[]) => {
+    const groups = args.at(-1) as { lower: string; upper: string; unit?: string }
+    checked += 1
+    const lower = Number(groups.lower)
+    const upper = Number(groups.upper)
+    const intervals = groups.unit === "%" || /wilson/i.test(match)
+      ? cited.rateIntervals
+      : cited.changeIntervals
+    if (!intervals.some(([a, b]) => sameNumber(a, lower) && sameNumber(b, upper))) unmatched.push(match)
+    return " ".repeat(match.length)
+  })
+
+  const scalarPattern = new RegExp(String.raw`(?<![\w.,])(${valuePattern})\s*(${unitPattern})`, "gi")
+  for (const match of normalized.matchAll(scalarPattern)) {
+    const raw = match[1]!
+    const value = Number(raw)
+    const unit = match[2]!.toLowerCase()
+    const before = normalized.slice(Math.max(0, match.index - 45), match.index)
+    const after = normalized.slice(match.index + match[0].length)
+    if (unit === "%") {
+      if (value === 95 && /^\s*(?:CI\b|Newcombe\b|Wilson\b|confidence\b|interval\b)/i.test(after)) continue
+      checked += 1
+      if (value === 50 && cited.hasCanary && /^\s*(?:rollout|canary)\b/i.test(after)) continue
+      if (!cited.rates.some((rate) => sameNumber(rate, value))) unmatched.push(match[0])
+      continue
     }
+
+    checked += 1
+    const sign = direction(before, after)
+    const explicitSign = /^[+-]/.test(raw)
+    const candidate = explicitSign || !sign ? value : value * sign
+    const compatible = !explicitSign || !sign || Math.sign(value) === sign || value === 0
+    if (!compatible || !cited.changes.some((change) =>
+      sameNumber(explicitSign || sign ? change : Math.abs(change), candidate)
+    )) unmatched.push(match[0])
   }
 
-  for (const [num, den] of fractions) {
-    const matched = citedObservations.some(
-      (obs) =>
-        obs.rows.some((r) => r.numerator === num && r.denominator === den) ||
-        (obs.comparison &&
-          ((obs.comparison.numeratorA === num &&
-            obs.comparison.denominatorA === den) ||
-            (obs.comparison.numeratorB === num &&
-              obs.comparison.denominatorB === den)))
-    )
-    if (!matched) {
-      unmatched.push(`${num}/${den}`)
-    }
+  for (const match of normalized.matchAll(/\b(\d[\d,]*)\s*\/\s*(\d[\d,]*)\b/g)) {
+    checked += 1
+    const ratio = `${Number(match[1]!.replaceAll(",", ""))}/${Number(match[2]!.replaceAll(",", ""))}`
+    if (!cited.fractions.has(ratio)) unmatched.push(match[0])
   }
 
-  return { passed: unmatched.length === 0, unmatched }
+  return { passed: unmatched.length === 0, unmatched, checked }
 }
 
 export function verifyClaimsDeterministically(params: {
@@ -194,22 +160,22 @@ export function verifyClaimsDeterministically(params: {
       .map((id) => obsMap.get(id))
       .filter((o): o is Observation => o !== undefined)
 
-    const hasEvidenceIds = raw.evidenceIds.length > 0 && citedObs.length > 0
+    const hasEvidenceIds = raw.evidenceIds.length > 0 && citedObs.length === raw.evidenceIds.length
     checks.push({
       rule: "has-evidence-ids",
       passed: hasEvidenceIds,
       detail: hasEvidenceIds
         ? `Cites ${citedObs.length} valid observation(s).`
-        : "Claim cites no valid observation IDs.",
+        : "Claim has no citations or cites one or more missing observations.",
     })
 
     const hasUnavailable =
-      citedObs.length > 0 && citedObs.some((o) => o.status === "unavailable")
+      citedObs.length > 0 && citedObs.some((o) => o.status === "unavailable" || o.status === "error")
     checks.push({
       rule: "cited-sources-available",
       passed: !hasUnavailable,
       detail: hasUnavailable
-        ? `Cited observation(s) unavailable due to excluded source.`
+        ? `At least one cited observation is excluded or failed.`
         : "All cited observations available.",
     })
 
@@ -318,6 +284,7 @@ export function verifyClaimsDeterministically(params: {
 
       if (
         required.length === 0 ||
+        required.length !== rec.requiresClaims.length ||
         required.some((c) => c.status === "insufficient_evidence")
       ) {
         return { ...rec, strength: "withhold" as const }

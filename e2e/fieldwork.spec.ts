@@ -102,6 +102,56 @@ test.describe("Fieldwork desktop end-to-end flows", () => {
     await expect(page.getByRole("tabpanel", { name: "Challenge" })).toBeVisible()
   })
 
+  test("walks from measured observations to the graph without promoting an unrelated claim", async ({ page }) => {
+    await page.goto("/investigation/main-orchestrated")
+    const path = page.getByRole("region", { name: "Why not roll back everything?" })
+    await expect(path.getByRole("button", { name: /The drop/ })).toContainText("−9.1 pp")
+    await path.getByRole("button", { name: /The mix/ }).click()
+    await expect(path.getByText(/remaining after adjustment/)).toContainText("−3.9 pp")
+    await path.getByRole("button", { name: /The rollout/ }).press("Enter")
+    await expect(path.getByText(/95% interval/)).toContainText("−59.1 pp")
+    await path.getByRole("button", { name: "Open in evidence inspector" }).click()
+    await expect(page.getByRole("complementary", { name: "Evidence inspector" })).toContainText("SQL EQUIVALENT")
+    await page.getByRole("button", { name: "Fit view", exact: true }).click()
+    const selected = page.locator('[data-node-id="obs-t5-canary"]')
+    const beforeZoom = await selected.evaluate((element) => element.getBoundingClientRect().width)
+    await page.getByRole("button", { name: "Zoom to selection" }).click()
+    await expect.poll(() => selected.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(beforeZoom * 1.5)
+
+    const scrubber = page.getByRole("slider", { name: "Scrub execution event sequence" })
+    await scrubber.fill("0")
+    await expect(page.getByRole("complementary", { name: "Evidence inspector" })).not.toContainText("SQL EQUIVALENT")
+    await page.getByRole("button", { name: "Remove rollout evidence" }).click()
+    await expect(path.getByRole("button", { name: /The rollout/ })).toContainText("Unavailable")
+    await expect(path.getByText("No result under the current evidence settings.")).toBeVisible()
+
+    await page.getByRole("tab", { name: "Challenge" }).click()
+    await page.getByLabel("Check a competing explanation").selectOption("mix_shift")
+    await expect(page.getByText("Checking a different explanation does not change what evidence the recorded recommendation requires.")).toBeVisible()
+    await expect(page.getByRole("status")).toContainText("proceed → withhold")
+  })
+
+  test("the public verifier lab rejects reversed direction without contacting a model", async ({ page }) => {
+    const apiCalls: string[] = []
+    page.on("request", (request) => {
+      if (request.method() === "POST") apiCalls.push(request.url())
+    })
+    await page.goto("/evaluations")
+    const lab = page.getByRole("region", { name: "Make one number lie" })
+    await lab.getByRole("button", { name: "Correct decline" }).click()
+    await expect(lab.getByRole("status")).toContainText("Matches the cited numbers")
+    await lab.getByRole("button", { name: "Reverse the direction" }).press("Enter")
+    await expect(lab.getByRole("status")).toContainText("Not supported by this observation")
+    await lab.getByRole("button", { name: "Swap the units" }).click()
+    await expect(lab.getByRole("status")).toContainText("42.0%")
+    await lab.getByRole("button", { name: "Change the denominator" }).click()
+    await expect(lab.getByRole("status")).toContainText("8/37")
+    await lab.getByRole("textbox", { name: "Claim to check" }).fill("The rollout was dramatic.")
+    await lab.getByRole("button", { name: "Check the claim" }).press("Enter")
+    await expect(lab.getByRole("status")).toContainText("No checkable number found")
+    expect(apiCalls).toEqual([])
+  })
+
   test("live mode page cleanly communicates preview-only state when API is unconfigured", async ({
     page,
   }) => {

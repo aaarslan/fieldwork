@@ -65,6 +65,25 @@ async function main() {
         url: "/investigation/main-orchestrated?node=obs-t5-canary",
         viewport: { width: 1440, height: 900 },
         theme: "dark",
+        beforeShot: async (page) => {
+          await page.getByRole("button", { name: "Fit view", exact: true }).click()
+          await page.locator(".fw-ws-grid").evaluate((grid) => grid.scrollIntoView())
+          await page.getByRole("complementary", { name: "Evidence inspector" }).waitFor()
+        },
+      },
+      {
+        name: "zoomed-evidence-1440-dark.png",
+        url: "/investigation/main-orchestrated?node=obs-t5-canary",
+        viewport: { width: 1440, height: 900 },
+        theme: "dark",
+        beforeShot: async (page) => {
+          await page.getByRole("button", { name: "Zoom to selection" }).click()
+          await page.waitForFunction(() => {
+            const node = document.querySelector('[data-node-id="obs-t5-canary"]')
+            return (node?.getBoundingClientRect().width ?? 0) > 160
+          })
+          await page.locator(".fw-ws-grid").evaluate((grid) => grid.scrollIntoView())
+        },
       },
       {
         name: "workspace-1024-light.png",
@@ -83,10 +102,34 @@ async function main() {
         },
       },
       {
+        name: "evidence-path-1440-light.png",
+        url: "/investigation/main-orchestrated",
+        viewport: { width: 1440, height: 900 },
+        theme: "light",
+        beforeShot: async (page) => {
+          await page.getByRole("button", { name: /The rollout/ }).click()
+          await page.getByText(/95% interval/).first().waitFor()
+        },
+      },
+      {
+        name: "evidence-path-390-dark.png",
+        url: "/investigation/main-orchestrated",
+        viewport: { width: 390, height: 844 },
+        theme: "dark",
+        beforeShot: async (page) => {
+          await page.getByRole("button", { name: /The control/ }).click()
+          await page.getByRole("region", { name: "Why not roll back everything?" }).evaluate((section) => section.scrollIntoView())
+        },
+      },
+      {
         name: "evaluations-1440-light.png",
         url: "/evaluations",
         viewport: { width: 1440, height: 900 },
         theme: "light",
+        beforeShot: async (page) => {
+          await page.getByRole("button", { name: "Reverse the direction" }).click()
+          await page.getByText("Not supported by this observation.").waitFor()
+        },
       },
       {
         name: "mobile-390-light.png",

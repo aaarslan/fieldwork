@@ -10,6 +10,7 @@ import type { GraphNodeData } from "@/graph/build"
 interface EvidenceInspectorProps {
   record: InvestigationRecord
   selectedNode: GraphNodeData | null
+  showFinalRecommendation?: boolean
   excludedSources: ReadonlySet<SourceId>
   decisionApprovals: Record<string, { state: "pending" | "approved" | "held"; note: string }>
   onRecordDecision: (
@@ -24,6 +25,7 @@ interface EvidenceInspectorProps {
 export function EvidenceInspector({
   record,
   selectedNode,
+  showFinalRecommendation = true,
   excludedSources,
   decisionApprovals,
   onRecordDecision,
@@ -33,8 +35,8 @@ export function EvidenceInspector({
   const [noteDraft, setNoteDraft] = useState("")
 
   if (!selectedNode) {
-    const primaryRec = record.recommendations[0]
-    const primaryDec = record.decisions[0]
+    const primaryRec = showFinalRecommendation ? record.recommendations[0] : null
+    const primaryDec = showFinalRecommendation ? record.decisions[0] : null
     return (
       <aside
         ref={inspectorRef}
