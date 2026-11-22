@@ -14,6 +14,7 @@ import {
   TraceSwimlaneChart,
   WeeklyTrendChart,
 } from "@/ui/components/Charts"
+import { DecisionBrief } from "@/ui/components/DecisionBrief"
 import { EvidenceInspector } from "@/ui/components/EvidenceInspector"
 import { GraphCanvas } from "@/ui/components/GraphCanvas"
 import { NarrativeView } from "@/ui/components/NarrativeView"
@@ -58,7 +59,7 @@ export function WorkspacePage({ runId, search }: WorkspacePageProps) {
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(
     initialDeep.node
   )
-  const [cf, setCf] = useState<CounterfactualOptions>(initialDeep.cf)
+  const [cf, setCounterfactual] = useState<CounterfactualOptions>(initialDeep.cf)
   const [playbackSeq, setPlaybackSeq] = useState<number>(initialDeep.t ?? 9999)
   const [isPlaying, setIsPlaying] = useState(false)
   const [speed, setSpeed] = useState<1 | 2 | 4>(2)
@@ -68,6 +69,11 @@ export function WorkspacePage({ runId, search }: WorkspacePageProps) {
   const [decisionApprovals, setDecisionApprovals] = useState<
     Record<string, { state: "pending" | "approved" | "held"; note: string }>
   >({})
+
+  const setCf: typeof setCounterfactual = (next) => {
+    setDecisionApprovals({})
+    setCounterfactual(next)
+  }
 
   const inspectorRef = useRef<HTMLElement | null>(null)
 
@@ -228,11 +234,33 @@ export function WorkspacePage({ runId, search }: WorkspacePageProps) {
     state: "approved" | "held",
     note: string
   ) => {
+    const decision = activeRecord.decisions.find((d) => d.id === decisionId)
+    const recommendation = activeRecord.recommendations.find((r) => r.id === decision?.recommendationId)
+    if (!decision || (state === "approved" && (!recommendation || recommendation.strength === "withhold"))) return
     setDecisionApprovals((prev) => ({
       ...prev,
       [decisionId]: { state, note },
     }))
   }
+
+  const inspectCanary = (id: string) => {
+    setIsPlaying(false)
+    setPlaybackSeq(maxSeq)
+    setSelectedNodeId(id)
+    setActiveTab("canvas")
+    requestAnimationFrame(() => {
+      inspectorRef.current?.focus()
+      inspectorRef.current?.scrollIntoView({ block: "nearest" })
+    })
+  }
+
+  const verificationEvent = baseRecord.trace.events.findLast((event) => event.kind === "verification")
+  const recordedPostures = verificationEvent?.payload.recommendationStrengths
+  const priorRecommendation = Array.isArray(recordedPostures)
+    ? recordedPostures.find((entry) => entry?.id === baseRecord.recommendations[0]?.id)?.strength
+    : undefined
+  const replayPosture = baseRecord.recommendations[0]?.strength
+  const hasVerifierRevision = typeof priorRecommendation === "string" && priorRecommendation !== replayPosture
 
   const weeklyObs = activeRecord.observations.find(
     (o) => o.id === "obs-t1-weekly"
@@ -246,6 +274,9 @@ export function WorkspacePage({ runId, search }: WorkspacePageProps) {
     <main className="fw-workspace-page">
       <header className="fw-ws-header">
         <div>
+          <h1 className="fw-h2 fw-ws-question">
+            {runId === "main-orchestrated" ? "Why did onboarding fall after v4.18?" : activeRecord.questionNode.question}
+          </h1>
           <div className="fw-ws-meta">
             <span className="fw-badge fw-badge-neutral">{modeBadge}</span>
             <span
@@ -261,302 +292,337 @@ export function WorkspacePage({ runId, search }: WorkspacePageProps) {
               {(activeRecord.trace.durationMs / 1000).toFixed(1)}s
             </span>
           </div>
-          <h1 className="fw-h2" style={{ margin: 0 }}>
-            {activeRecord.questionNode.question}
-          </h1>
-        </div>
-
-        <div className="fw-ws-controls">
-          <label htmlFor="fw-run-select" className="sr-only">
-            Select recorded run
-          </label>
-          <select
-            id="fw-run-select"
-            className="fw-select mono"
-            style={{ width: "auto", fontSize: "0.8rem" }}
-            value={runId}
-            onChange={(e) => navigate(`/investigation/${e.target.value}`)}
-          >
-            {AVAILABLE_RUN_IDS.map((id) => (
-              <option key={id} value={id}>
-                Run: {id}
-              </option>
-            ))}
-          </select>
-
-          <div className="fw-tabs" role="tablist" aria-label="Workspace views">
-            {TABS.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                onClick={() => setActiveTab(tab.id)}
-              >
-                {tab.label}
+          {hasVerifierRevision && (
+            <p className="fw-replay-note">
+              Verdict rechecked offline.{" "}
+              <button type="button" className="fw-proof-link" onClick={() => setActiveTab("trace")}>
+                See what changed
               </button>
-            ))}
-          </div>
+            </p>
+          )}
         </div>
       </header>
 
-      {activeTab === "canvas" && (
-        <>
-          <div className="fw-ws-grid">
-            <aside className="fw-rail" aria-label="Filters, hypotheses, and source controls">
-              <div>
-                <p className="fw-eyebrow">Competing Hypotheses</p>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  {activeRecord.hypotheses.map((h) => (
-                    <button
-                      key={h.id}
-                      type="button"
-                      className="fw-card-flat"
-                      style={{
-                        textAlign: "left",
-                        cursor: "pointer",
-                        padding: "9px 10px",
-                        borderColor:
-                          selectedNodeId === h.id ? "var(--line)" : "var(--rule)",
-                        background:
-                          selectedNodeId === h.id ? "var(--hl)" : "var(--surface)",
-                      }}
-                      onClick={() => setSelectedNodeId(h.id)}
-                    >
-                      <div style={{ display: "flex", justifyContent: "space-between", gap: 6, marginBottom: 4 }}>
-                        <span className="mono" style={{ fontSize: "0.68rem", color: "var(--fg-2)" }}>
-                          {h.category.replaceAll("_", " ")}
-                        </span>
-                        <span className={`fw-badge fw-badge-${h.status}`} style={{ fontSize: "0.62rem" }}>
-                          {h.status.replaceAll("_", " ")}
-                        </span>
-                      </div>
-                      <div style={{ fontWeight: 700, fontSize: "0.82rem" }}>
-                        {h.title}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <p className="fw-eyebrow">Filter Graph</p>
-                <label htmlFor="fw-graph-search" className="sr-only">
-                  Search graph nodes
-                </label>
-                <input
-                  id="fw-graph-search"
-                  className="fw-input"
-                  placeholder="Search nodes, obs IDs, SQL…"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{ marginBottom: 8 }}
-                />
-                <label htmlFor="fw-type-filter" className="sr-only">
-                  Filter by node type
-                </label>
-                <select
-                  id="fw-type-filter"
-                  className="fw-select mono"
-                  style={{ fontSize: "0.8rem" }}
-                  value={typeFilter}
-                  onChange={(e) =>
-                    setTypeFilter(e.target.value as NodeType | "all")
-                  }
-                >
-                  <option value="all">All node types ({graph.nodes.length})</option>
-                  <option value="question">Question</option>
-                  <option value="source">Source</option>
-                  <option value="hypothesis">Hypothesis</option>
-                  <option value="test">Test</option>
-                  <option value="observation">Observation</option>
-                  <option value="contradiction">Contradiction</option>
-                  <option value="recommendation">Recommendation</option>
-                  <option value="decision">Decision</option>
-                </select>
-              </div>
-
-              <div>
-                <p className="fw-eyebrow">Quick Source Toggles</p>
-                {(Object.values(activeRecord.sources)).map((src) => (
-                  <label key={src.id} className="fw-toggle-row" style={{ cursor: "pointer" }}>
-                    <span style={{ fontSize: "0.8rem" }}>{src.label}</span>
-                    <input
-                      type="checkbox"
-                      checked={!excludedSet.has(src.id)}
-                      onChange={() => toggleSource(src.id)}
-                      aria-label={`Toggle ${src.label}`}
-                    />
-                  </label>
-                ))}
-              </div>
-            </aside>
-
-            <GraphCanvas
-              graph={graph}
-              playbackSeq={playbackSeq}
-              isPlaying={isPlaying}
-              selectedNodeId={selectedNodeId}
-              searchQuery={searchQuery}
-              typeFilter={typeFilter}
-              graphMode={graphMode}
-              totalFullNodeCount={fullGraph?.nodes.length ?? graph.nodes.length}
-              onToggleGraphMode={() =>
-                setGraphMode((m) => (m === "focused" ? "full" : "focused"))
-              }
-              onSelectNode={setSelectedNodeId}
-              onFocusInspector={() => inspectorRef.current?.focus()}
-            />
-
-            <EvidenceInspector
-              record={activeRecord}
-              selectedNode={selectedNode}
-              excludedSources={excludedSet}
-              decisionApprovals={decisionApprovals}
-              onRecordDecision={handleRecordDecision}
-              onSelectNode={(id) => {
-                setSelectedNodeId(id)
-                setPlaybackSeq(maxSeq)
-              }}
-              inspectorRef={inspectorRef}
-            />
-          </div>
-
-          <PlaybackBar
-            events={activeRecord.trace.events}
-            currentSeq={playbackSeq}
-            maxSeq={maxSeq}
-            isPlaying={isPlaying}
-            speed={speed}
-            onTogglePlay={() => {
-              if (!isPlaying && playbackSeq >= maxSeq) {
-                setPlaybackSeq(0)
-              }
-              setIsPlaying((p) => !p)
-            }}
-            onStep={(delta) => {
-              setIsPlaying(false)
-              setPlaybackSeq((prev) =>
-                Math.max(0, Math.min(maxSeq, prev + delta))
-              )
-            }}
-            onReplay={() => {
-              setPlaybackSeq(0)
-              setIsPlaying(true)
-            }}
-            onScrub={(seq) => {
-              setIsPlaying(false)
-              setPlaybackSeq(seq)
-            }}
-            onSpeedChange={setSpeed}
-          />
-        </>
-      )}
-
-      {activeTab === "narrative" && (
-        <NarrativeView
-          baseRecord={baseRecord}
-          activeRecord={activeRecord}
-          cf={cf}
-          onChangeCf={setCf}
-          onResetCf={() => setCf({})}
-          onOpenCanvas={() => setActiveTab("canvas")}
-          onSelectNode={(id) => {
-            setSelectedNodeId(id)
-            setActiveTab("canvas")
-          }}
-          decisionApprovals={decisionApprovals}
-          onRecordDecision={handleRecordDecision}
+      {activeRecord.trace.executionMode === "recorded-model" && runId === "main-orchestrated" && (activeTab === "canvas" || activeTab === "narrative") && (
+        <DecisionBrief
+          record={activeRecord}
+          rolloutExcluded={excludedSet.has("deployments_flags")}
+          onToggleRollout={() => toggleSource("deployments_flags")}
+          onInspectCanary={inspectCanary}
         />
       )}
 
-      {activeTab === "charts" && (
-        <div className="fw-charts-grid">
-          <WeeklyTrendChart
-            rows={weeklyObs?.rows ?? []}
-            windowDays={cf.assumptions?.windowDays ?? 14}
-            coverageText={`${pack.sources.events_accounts.coverageStart} .. ${pack.sources.events_accounts.coverageEnd}`}
-          />
-          <SegmentComparisonChart
-            title="SSO-required completion by identity provider (T4)"
-            preObs={idpPre}
-            postObs={idpPost}
-            caption={
-              cf.comparisonWindowWeeks === 2
-                ? "Pre (Aug 31 – Sep 13) vs Post (Sep 15 – Sep 28) for sso_required=true accounts. Entra falls sharply; Okta shift is small and statistically ambiguous."
-                : "Pre (Aug 17 – Sep 13) vs Post (Sep 15 – Oct 12) for sso_required=true accounts. Entra falls sharply; Okta shift is small and statistically ambiguous."
-            }
-          />
-          <SegmentComparisonChart
-            title="Completion by plan tier (T2)"
-            preObs={planPre}
-            postObs={planPost}
-            caption="Enterprise carries the highest SSO share and exhibits the sharpest plan-tier decline."
-          />
-          <HypothesisMatrix
-            claims={activeRecord.claims}
+      <div className="fw-ws-controls">
+        <label htmlFor="fw-run-select" className="sr-only">
+          Select recorded run
+        </label>
+        <select
+          id="fw-run-select"
+          className="fw-select mono"
+          style={{ width: "auto", fontSize: "0.8rem" }}
+          value={runId}
+          onChange={(e) => navigate(`/investigation/${e.target.value}`)}
+        >
+          {AVAILABLE_RUN_IDS.map((id) => (
+            <option key={id} value={id}>
+              Run: {id}
+            </option>
+          ))}
+        </select>
+
+        <div className="fw-tabs" role="tablist" aria-label="Workspace views">
+          {TABS.map((tab, index) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              id={`fw-tab-${tab.id}`}
+              aria-selected={activeTab === tab.id}
+              aria-controls={activeTab === tab.id ? `fw-panel-${tab.id}` : undefined}
+              tabIndex={activeTab === tab.id ? 0 : -1}
+              onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(e) => {
+                const next = e.key === "ArrowRight" ? (index + 1) % TABS.length
+                  : e.key === "ArrowLeft" ? (index + TABS.length - 1) % TABS.length
+                    : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : null
+                if (next === null) return
+                e.preventDefault()
+                const nextTab = TABS[next]!.id
+                setActiveTab(nextTab)
+                document.getElementById(`fw-tab-${nextTab}`)?.focus()
+              }}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="fw-ws-panel" role="tabpanel" id={`fw-panel-${activeTab}`} aria-labelledby={`fw-tab-${activeTab}`}>
+        {activeTab === "canvas" && (
+          <>
+            <div className="fw-ws-grid">
+              <aside className="fw-rail" aria-label="Filters, hypotheses, and source controls">
+                <div>
+                  <p className="fw-eyebrow">Competing Hypotheses</p>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {activeRecord.hypotheses.map((h) => (
+                      <button
+                        key={h.id}
+                        type="button"
+                        className="fw-card-flat"
+                        style={{
+                          textAlign: "left",
+                          cursor: "pointer",
+                          padding: "9px 10px",
+                          borderColor:
+                            selectedNodeId === h.id ? "var(--line)" : "var(--rule)",
+                          background:
+                            selectedNodeId === h.id ? "var(--hl)" : "var(--surface)",
+                        }}
+                        onClick={() => setSelectedNodeId(h.id)}
+                      >
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 6, marginBottom: 4 }}>
+                          <span className="mono" style={{ fontSize: "0.68rem", color: "var(--fg-2)" }}>
+                            {h.category.replaceAll("_", " ")}
+                          </span>
+                          <span className={`fw-badge fw-badge-${h.status}`} style={{ fontSize: "0.62rem" }}>
+                            {h.status.replaceAll("_", " ")}
+                          </span>
+                        </div>
+                        <div style={{ fontWeight: 700, fontSize: "0.82rem" }}>
+                          {h.title}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="fw-eyebrow">Filter Graph</p>
+                  <label htmlFor="fw-graph-search" className="sr-only">
+                    Search graph nodes
+                  </label>
+                  <input
+                    id="fw-graph-search"
+                    className="fw-input"
+                    placeholder="Search nodes, obs IDs, SQL…"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    style={{ marginBottom: 8 }}
+                  />
+                  <label htmlFor="fw-type-filter" className="sr-only">
+                    Filter by node type
+                  </label>
+                  <select
+                    id="fw-type-filter"
+                    className="fw-select mono"
+                    style={{ fontSize: "0.8rem" }}
+                    value={typeFilter}
+                    onChange={(e) =>
+                      setTypeFilter(e.target.value as NodeType | "all")
+                    }
+                  >
+                    <option value="all">All node types ({graph.nodes.length})</option>
+                    <option value="question">Question</option>
+                    <option value="source">Source</option>
+                    <option value="hypothesis">Hypothesis</option>
+                    <option value="test">Test</option>
+                    <option value="observation">Observation</option>
+                    <option value="contradiction">Contradiction</option>
+                    <option value="recommendation">Recommendation</option>
+                    <option value="decision">Decision</option>
+                  </select>
+                </div>
+
+                <div>
+                  <p className="fw-eyebrow">Quick Source Toggles</p>
+                  {(Object.values(activeRecord.sources)).map((src) => (
+                    <label key={src.id} className="fw-toggle-row" style={{ cursor: "pointer" }}>
+                      <span style={{ fontSize: "0.8rem" }}>{src.label}</span>
+                      <input
+                        type="checkbox"
+                        checked={!excludedSet.has(src.id)}
+                        onChange={() => toggleSource(src.id)}
+                        aria-label={`Toggle ${src.label}`}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </aside>
+
+              <GraphCanvas
+                graph={graph}
+                playbackSeq={playbackSeq}
+                isPlaying={isPlaying}
+                selectedNodeId={selectedNodeId}
+                searchQuery={searchQuery}
+                typeFilter={typeFilter}
+                graphMode={graphMode}
+                totalFullNodeCount={fullGraph?.nodes.length ?? graph.nodes.length}
+                onToggleGraphMode={() =>
+                  setGraphMode((m) => (m === "focused" ? "full" : "focused"))
+                }
+                onSelectNode={setSelectedNodeId}
+                onFocusInspector={() => inspectorRef.current?.focus()}
+              />
+
+              <EvidenceInspector
+                record={activeRecord}
+                selectedNode={selectedNode}
+                excludedSources={excludedSet}
+                decisionApprovals={decisionApprovals}
+                onRecordDecision={handleRecordDecision}
+                onSelectNode={(id) => {
+                  setSelectedNodeId(id)
+                  setPlaybackSeq(maxSeq)
+                }}
+                inspectorRef={inspectorRef}
+              />
+            </div>
+
+            <PlaybackBar
+              events={activeRecord.trace.events}
+              currentSeq={playbackSeq}
+              maxSeq={maxSeq}
+              isPlaying={isPlaying}
+              speed={speed}
+              onTogglePlay={() => {
+                if (!isPlaying && playbackSeq >= maxSeq) {
+                  setPlaybackSeq(0)
+                }
+                setIsPlaying((p) => !p)
+              }}
+              onStep={(delta) => {
+                setIsPlaying(false)
+                setPlaybackSeq((prev) =>
+                  Math.max(0, Math.min(maxSeq, prev + delta))
+                )
+              }}
+              onReplay={() => {
+                setPlaybackSeq(0)
+                setIsPlaying(true)
+              }}
+              onScrub={(seq) => {
+                setIsPlaying(false)
+                setPlaybackSeq(seq)
+              }}
+              onSpeedChange={setSpeed}
+            />
+          </>
+        )}
+
+        {activeTab === "narrative" && (
+          <NarrativeView
+            baseRecord={baseRecord}
+            activeRecord={activeRecord}
+            cf={cf}
+            onChangeCf={setCf}
+            onResetCf={() => setCf({})}
+            onOpenCanvas={() => setActiveTab("canvas")}
             onSelectNode={(id) => {
               setSelectedNodeId(id)
               setActiveTab("canvas")
             }}
+            decisionApprovals={decisionApprovals}
+            onRecordDecision={handleRecordDecision}
           />
-        </div>
-      )}
+        )}
 
-      {activeTab === "trace" && (
-        <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <TraceSwimlaneChart
-            events={activeRecord.trace.events}
-            activeSeq={playbackSeq}
-            onSelectSeq={(seq) => setPlaybackSeq(seq)}
-          />
-          <div className="fw-card-flat">
-            <h3 className="fw-h3">Sanitized execution event log</h3>
-            <div className="fw-table-wrap">
-              <table className="fw-table">
-                <thead>
-                  <tr>
-                    <th>Seq</th>
-                    <th>Elapsed</th>
-                    <th>Agent</th>
-                    <th>Event</th>
-                    <th>Detail</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {activeRecord.trace.events.map((ev) => (
-                    <tr
-                      key={ev.seq}
-                      style={{
-                        background:
-                          ev.seq === playbackSeq ? "var(--hl)" : undefined,
-                      }}
-                    >
-                      <td className="mono">{ev.seq}</td>
-                      <td className="mono">{(ev.elapsedMs / 1000).toFixed(2)}s</td>
-                      <td className="mono">{ev.agent}</td>
-                      <td className="mono">{ev.kind}</td>
-                      <td className="mono" style={{ fontSize: "0.74rem", maxWidth: 480, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {JSON.stringify(ev.payload).slice(0, 140)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+        {activeTab === "charts" && (
+          <div className="fw-charts-grid">
+            <WeeklyTrendChart
+              rows={weeklyObs?.rows ?? []}
+              windowDays={cf.assumptions?.windowDays ?? 14}
+              coverageText={`${pack.sources.events_accounts.coverageStart} .. ${pack.sources.events_accounts.coverageEnd}`}
+            />
+            <SegmentComparisonChart
+              title="SSO-required completion by identity provider (T4)"
+              preObs={idpPre}
+              postObs={idpPost}
+              caption="Completion by identity provider for accounts that require single sign-on. The data table lists the comparison windows and denominators."
+            />
+            <SegmentComparisonChart
+              title="Completion by plan tier (T2)"
+              preObs={planPre}
+              postObs={planPost}
+              caption="Completion across plan tiers for the selected comparison period."
+            />
+            <HypothesisMatrix
+              claims={activeRecord.claims}
+              onSelectNode={(id) => {
+                setSelectedNodeId(id)
+                setActiveTab("canvas")
+              }}
+            />
           </div>
-        </section>
-      )}
+        )}
 
-      {activeTab === "challenge" && (
-        <ChallengePanel
-          baseRecord={baseRecord}
-          activeRecord={activeRecord}
-          cf={cf}
-          onChange={setCf}
-          onReset={() => setCf({})}
-        />
-      )}
+        {activeTab === "trace" && (
+          <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+            {hasVerifierRevision && (
+              <div className="fw-callout">
+                <strong>Execution and review are separate.</strong> The original verifier recorded{" "}
+                <strong>{priorRecommendation.replaceAll("_", " ")}</strong> at event #{verificationEvent?.seq}.
+                After a deterministic rule correction, the same observations were checked offline and the
+                stored replay recommendation became <strong>{replayPosture?.replaceAll("_", " ")}</strong>.
+                The event log below was not rewritten. Source changes you make here are another local
+                recalculation, not a new agent run.
+              </div>
+            )}
+            <TraceSwimlaneChart
+              events={baseRecord.trace.events}
+              activeSeq={playbackSeq}
+              onSelectSeq={(seq) => setPlaybackSeq(seq)}
+            />
+            <div className="fw-card-flat">
+              <h3 className="fw-h3">Sanitized execution event log</h3>
+              <div className="fw-table-wrap">
+                <table className="fw-table">
+                  <thead>
+                    <tr>
+                      <th>Seq</th>
+                      <th>Elapsed</th>
+                      <th>Agent</th>
+                      <th>Event</th>
+                      <th>Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeRecord.trace.events.map((ev) => (
+                      <tr
+                        key={ev.seq}
+                        style={{
+                          background:
+                            ev.seq === playbackSeq ? "var(--hl)" : undefined,
+                        }}
+                      >
+                        <td className="mono">{ev.seq}</td>
+                        <td className="mono">{(ev.elapsedMs / 1000).toFixed(2)}s</td>
+                        <td className="mono">{ev.agent}</td>
+                        <td className="mono">{ev.kind}</td>
+                        <td className="mono" style={{ fontSize: "0.74rem", maxWidth: 480, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {JSON.stringify(ev.payload).slice(0, 140)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        )}
+
+        {activeTab === "challenge" && (
+          <ChallengePanel
+            baseRecord={baseRecord}
+            activeRecord={activeRecord}
+            cf={cf}
+            onChange={setCf}
+            onReset={() => setCf({})}
+          />
+        )}
+
+      </div>
 
       <details className="fw-truth-disclosure">
         <summary>

@@ -4,7 +4,7 @@ import { spawn } from "node:child_process"
 import { chromium } from "@playwright/test"
 
 const root = path.resolve(import.meta.dirname, "..")
-const outDir = path.join(root, "docs", "screenshots")
+const outDir = process.env.FIELDWORK_SCREENSHOTS ?? path.join(root, "docs", "screenshots")
 fs.mkdirSync(outDir, { recursive: true })
 
 const PORT = 4183
@@ -74,9 +74,13 @@ async function main() {
       },
       {
         name: "challenge-1440-light.png",
-        url: "/investigation/main-orchestrated?view=challenge&cf=ex=deployments_flags;dd=0",
+        url: "/investigation/main-orchestrated",
         viewport: { width: 1440, height: 900 },
         theme: "light",
+        beforeShot: async (page) => {
+          await page.getByRole("button", { name: "Remove rollout evidence" }).click()
+          await page.getByRole("heading", { name: "Hold for more evidence" }).waitFor()
+        },
       },
       {
         name: "evaluations-1440-light.png",
@@ -105,7 +109,7 @@ async function main() {
         localStorage.setItem("fieldwork-theme", t)
       }, cap.theme)
       await page.goto(`${BASE}${cap.url}`, { waitUntil: "networkidle" })
-      await page.waitForTimeout(450)
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
       if (cap.beforeShot) await cap.beforeShot(page)
       const dest = path.join(outDir, cap.name)
       await page.screenshot({ path: dest, fullPage: cap.name.startsWith("landing") || cap.name.startsWith("evaluations") })

@@ -155,6 +155,7 @@ export function LivePage() {
         and live cancellation. API keys remain strictly server-side.
       </p>
 
+      {liveConfigured === null && <p role="status">Checking operator availability…</p>}
       {liveConfigured === false && (
         <div className="fw-callout fw-callout-warn" role="status" style={{ marginBottom: 18 }}>
           <strong>Preview mode (public replay only):</strong> Live model execution is
@@ -162,10 +163,11 @@ export function LivePage() {
           returns HTTP 503). To run live investigations locally, configure{" "}
           <code>OPENAI_API_KEY</code> and <code>FIELDWORK_OPERATOR_TOKEN_SHA256</code> in{" "}
           <code>.dev.vars</code> and start <code>pnpm dev:worker</code>.
+          {" "}<a href="/investigation/main-orchestrated">Open the recorded investigation</a>.
         </div>
       )}
 
-      <form onSubmit={handleStart} className="fw-card" style={{ maxWidth: 780, marginBottom: 20 }}>
+      {liveConfigured === true && <form onSubmit={handleStart} className="fw-card" style={{ maxWidth: 780, marginBottom: 20 }}>
         <div style={{ display: "grid", gap: 14 }}>
           <div>
             <label htmlFor="fw-live-token" className="mono" style={{ display: "block", fontSize: "0.76rem", fontWeight: 700, marginBottom: 4 }}>
@@ -239,7 +241,7 @@ export function LivePage() {
             </span>
           </div>
         </div>
-      </form>
+      </form>}
 
       {errorMessage && (
         <div className="fw-callout fw-callout-danger" role="alert" style={{ maxWidth: 780, marginBottom: 18 }}>

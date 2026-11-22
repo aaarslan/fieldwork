@@ -54,7 +54,7 @@ export function EvidenceInspector({
           <div className="fw-card-flat" style={{ marginTop: 6 }}>
             <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", marginBottom: 6 }}>
               <span className="mono" style={{ fontSize: "0.72rem", textTransform: "uppercase", color: "var(--fg-2)" }}>
-                Current recommendation
+                {primaryRec.strength === "withhold" ? "Withheld proposal" : "Current recommendation"}
               </span>
               <span className={`fw-badge fw-badge-${primaryRec.strength}`}>
                 {primaryRec.strength.replaceAll("_", " ")}
@@ -76,7 +76,8 @@ export function EvidenceInspector({
 
         {primaryDec && (
           <div className="fw-callout">
-            <strong>Human decision required:</strong> {primaryDec.prompt}
+            <strong>{primaryRec?.strength === "withhold" ? "Approval unavailable:" : "Human decision required:"}</strong>{" "}
+            {primaryRec?.strength === "withhold" ? "The proposal does not have sufficient evidence." : primaryDec.prompt}
             <div style={{ marginTop: 8 }}>
               <button
                 type="button"
@@ -435,7 +436,7 @@ export function EvidenceInspector({
             <p style={{ margin: "6px 0 0" }}>{recommendation.summary}</p>
           </div>
           <div>
-            <h4 className="fw-h3">Practical next steps</h4>
+            <h4 className="fw-h3">{recommendation.strength === "withhold" ? "Proposed steps, not approved" : "Practical next steps"}</h4>
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: "0.86rem" }}>
               {recommendation.nextSteps.map((step, i) => (
                 <li key={i}>{step}</li>
@@ -475,6 +476,7 @@ export function EvidenceInspector({
             <button
               type="button"
               className="fw-btn fw-btn-primary fw-btn-sm"
+              disabled={record.recommendations.find((r) => r.id === decision.recommendationId)?.strength === "withhold"}
               onClick={() => onRecordDecision(decision.id, "approved", noteDraft)}
             >
               {decision.actionLabel}

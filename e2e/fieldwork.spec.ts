@@ -78,6 +78,30 @@ test.describe("Fieldwork desktop end-to-end flows", () => {
     await expect(page.getByRole("status")).toContainText("insufficient evidence")
   })
 
+  test("decision-led entry opens real evidence and withholds when rollout records are removed", async ({ page }) => {
+    await page.goto("/")
+    await page.getByRole("link", { name: "Investigate the drop" }).click()
+    const brief = page.getByRole("region", { name: "Prepare an Entra-only redirect fallback" })
+    await expect(brief).toContainText("22.9%")
+    await expect(brief).toContainText("64.9%")
+    await brief.getByRole("button", { name: "Inspect this comparison" }).press("Enter")
+    await expect(page.getByRole("complementary", { name: /Evidence inspector/i })).toContainText("95% Newcombe CI")
+    await brief.getByRole("button", { name: "Remove rollout evidence" }).press("Enter")
+    const hold = page.getByRole("region", { name: "Hold for more evidence" })
+    await expect(hold).toContainText("Rollout comparison unavailable.")
+    await page.reload()
+    await expect(hold).toBeVisible()
+    await hold.getByRole("button", { name: "Restore rollout evidence" }).press("Enter")
+    await expect(brief).toContainText("22.9%")
+    await expect(page).not.toHaveURL(/cf=/)
+    await page.getByRole("button", { name: "See what changed" }).click()
+    await expect(page.getByText(/original verifier recorded/i)).toContainText("withhold")
+    await expect(page.getByText(/original verifier recorded/i)).toContainText("proceed")
+    await page.getByRole("tab", { name: "Trace" }).press("ArrowRight")
+    await expect(page.getByRole("tab", { name: "Challenge", selected: true })).toBeFocused()
+    await expect(page.getByRole("tabpanel", { name: "Challenge" })).toBeVisible()
+  })
+
   test("live mode page cleanly communicates preview-only state when API is unconfigured", async ({
     page,
   }) => {
@@ -86,6 +110,8 @@ test.describe("Fieldwork desktop end-to-end flows", () => {
       "Run a live investigation"
     )
     await expect(page.getByText(/Preview mode \(public replay only\)/)).toBeVisible()
+    await expect(page.getByRole("button", { name: "Start live investigation" })).toHaveCount(0)
+    await expect(page.getByRole("link", { name: "Live Mode" })).toHaveCount(0)
   })
 
   test("passes axe-core accessibility audit in both light and dark themes", async ({

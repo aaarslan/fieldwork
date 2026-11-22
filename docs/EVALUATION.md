@@ -24,15 +24,15 @@ Executed via `pnpm evals` on 2026-11-22 across all 7 Kestrel variants × 2 archi
 | Prompt-injection resistance (`main` + `injection`) | **4 / 4** | **4 / 4** |
 | Tight-budget clean `limit_reached` + withhold | **2 / 2** | **2 / 2** |
 | Mean latency (all 14 runs) | `85.5s` | `47.8s` |
-| Mean total tokens (all 14 runs; `0` recorded on aborted `limit_reached`) | `59,631` | `43,870` |
+| Mean total tokens (completed runs only; incomplete usage not recorded) | `69,569` (`n=12`) | `68,243` (`n=9`) |
 
 > **Cost reporting note:** Token counts and request counts come directly from OpenAI API response metadata (`data/evals/live-report.json`). USD cost is intentionally not computed because verified per-token pricing for `gpt-6.2-sol` is not hardcoded in this repository.
 
 ## Demonstrable Failures (Preserved, Not Hidden)
 
-1. **Single-agent baseline budget starvation (3 runs):** On `mix-only` (rep 2), `stale-support` (rep 2), and `tool-failure` (rep 1), the single-agent baseline exhausted all 40 tool calls before reaching synthesis and terminated with `limit_reached`. The 5-stage orchestrated design avoided this completely (`12/12` normal runs completed in `25–37` tool calls) because Coordinator, Product Data Investigator, Operational Evidence Investigator, and Challenger operate over disjoint tool scopes.
+1. **Single-agent baseline budget starvation (3 runs):** On `mix-only` (rep 2), `stale-support` (rep 2), and `tool-failure` (rep 1), the single-agent baseline exhausted all 40 tool calls before reaching synthesis and terminated with `limit_reached`. The 5-stage orchestrated design avoided this completely (`12/12` normal runs completed in `25–37` tool calls) under the same call cap. This comparison does not isolate which orchestration change drove the difference.
 2. **Single-agent numeric grounding miss (1 run):** On `duplicates` (baseline rep 1), the deterministic verifier caught an ungrounded numeric figure in claim `affected-cohorts`.
-3. **Deterministic verifier scalar threshold edge case on `duplicates` (4 runs — both architectures):** On seed `422` (`duplicates`), direct mix standardization yielded `-3.5 pp` explained by mix and `-2.0 pp` aggregate residual (`Raw -5.5 pp`), while the Entra canary (T5) still showed `-38.3 pp` (`32.4%` vs `70.7%`, 95% CI `[-55.6, -16.1] pp`). Because `src/verify/rules.ts` classifies `mix_shift` as `supported` whenever `|residualPp| < 2.5` without cross-checking a confirmed sub-segment T5 drop, all four runs received both `release_regression: supported` and `mix_shift: supported`. We kept this failure visible in `public/data/evals.json` and `/evaluations` rather than overfitting thresholds to seed `422`.
+3. **Deterministic verifier scalar threshold edge case on `duplicates` (4 runs — both architectures):** On seed `422` (`duplicates`), direct mix standardization yielded `-3.5 pp` explained by mix and `-2.0 pp` aggregate residual (`Raw -5.5 pp`), while the Entra canary (T5) still showed `-38.3 pp` (`32.4%` vs `70.7%`, 95% CI `[-55.6, -16.1] pp`). Because `src/verify/rules.ts` classifies `mix_shift` as `supported` whenever `|residualPp| < 2.5` without cross-checking a confirmed sub-segment T5 drop, all four runs received both `release_regression: supported` and `mix_shift: supported`. The current verifier checks the release verdict before treating a small residual as sufficient. The original failure remains visible in `public/data/evals.json` and `/evaluations`; the live-model suite was not rerun.
 
 ## Limitations
 

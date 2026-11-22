@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import { generatePackAndTruth } from "@/data/generator"
 import { runNamedTest } from "@/analysis/tests"
 import { verifyClaimsDeterministically } from "@/verify/claims"
+import { evaluateCategoryRule } from "@/verify/rules"
 import { recomputeRecord } from "@/verify/recompute"
 import type { InvestigationRecord, Observation, Recommendation } from "@/domain/schemas"
 
@@ -37,6 +38,18 @@ describe("deterministic claim verification and counterfactual recompute", () => 
     unresolvedQuestions: ["Root cause of AADSTS50011 callback mismatch in Okta edge cases."],
     introducedAtSeq: 20,
   }
+
+  it("does not let a small aggregate residual override a supported cohort effect", () => {
+    const duplicatePack = generatePackAndTruth("duplicates").pack
+    const duplicateObservations = (["T3", "T4", "T5", "T10"] as const)
+      .flatMap((test) => runNamedTest(duplicatePack, test).observations)
+    const mix = evaluateCategoryRule("mix_shift", duplicateObservations, duplicatePack)
+
+    expect(evaluateCategoryRule("release_regression", duplicateObservations, duplicatePack).status).toBe("supported")
+    expect(mix.status).toBe("partially_supported")
+    expect(mix.contradictingObsIds).toContain("obs-t5-canary")
+    expect(evaluateCategoryRule("mix_shift", duplicateObservations, duplicatePack, new Set(["deployments_flags"])).status).toBe("supported")
+  })
 
   it("passes grounded claims and rejects missing evidence IDs, wrong numbers, and unsupported causal claims", () => {
     const valid = verifyClaimsDeterministically({

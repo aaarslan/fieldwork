@@ -47,12 +47,11 @@ export function LandingPage() {
         <div>
           <p className="fw-eyebrow">Applied AI Investigation Workbench · Kestrel</p>
           <h1 className="fw-h1">
-            Onboarding completion fell after v4.18. What changed, who was affected, and what should we do?
+            Onboarding completion fell after v4.18. Would you roll it back?
           </h1>
           <p className="fw-lead">
-            Turn an ambiguous business problem into an investigation anyone can inspect.
-            Every claim links to a reproducible query, deterministic statistical check,
-            recorded agent trace, and explicit human approval gate.
+            The drop was real. The release wasn’t the whole story. Inspect what changed for
+            customers, then remove a source and see whether the recommendation still holds.
           </p>
 
           {error && (
@@ -103,14 +102,7 @@ export function LandingPage() {
               className="fw-btn fw-btn-primary"
               onClick={go("/investigation/main-orchestrated")}
             >
-              Explore the recorded investigation
-            </a>
-            <a
-              href="/live"
-              className="fw-btn fw-btn-secondary"
-              onClick={go("/live")}
-            >
-              Operator: run live
+              Investigate the drop
             </a>
             <a
               href="/evaluations"

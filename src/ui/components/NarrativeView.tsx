@@ -165,7 +165,7 @@ export function NarrativeView({
 
       {primaryRec && (
         <section className="fw-card-flat">
-          <p className="fw-eyebrow">6 · Recommendation & Decision Needed</p>
+          <p className="fw-eyebrow">{primaryRec.strength === "withhold" ? "6 · Withheld proposal" : "6 · Recommendation & Decision Needed"}</p>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
             <h3 className="fw-h3" style={{ margin: 0 }}>
               {primaryRec.title}
@@ -182,11 +182,13 @@ export function NarrativeView({
           </ul>
           {primaryDec && (
             <div className="fw-callout fw-callout-warn">
-              <strong>Human operator gate:</strong> {primaryDec.prompt}
+              <strong>{primaryRec.strength === "withhold" ? "Approval unavailable:" : "Human operator gate:"}</strong>{" "}
+              {primaryRec.strength === "withhold" ? "The proposal does not have sufficient evidence." : primaryDec.prompt}
               <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                 <button
                   type="button"
                   className="fw-btn fw-btn-primary fw-btn-sm"
+                  disabled={primaryRec.strength === "withhold"}
                   onClick={() => onRecordDecision(primaryDec.id, "approved", "Approved via narrative review.")}
                 >
                   {primaryDec.actionLabel}

@@ -15,7 +15,7 @@ export function App() {
       <TopBar route={route} />
       {route.name === "landing" && <LandingPage />}
       {route.name === "investigation" && (
-        <WorkspacePage runId={route.runId} search={search} />
+        <WorkspacePage key={route.runId} runId={route.runId} search={search} />
       )}
       {route.name === "evaluations" && <EvaluationsPage />}
       {route.name === "how-it-works" && <HowItWorksPage />}
