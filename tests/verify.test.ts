@@ -1,0 +1,254 @@
+import { describe, expect, it } from "vitest"
+import { generatePackAndTruth } from "@/data/generator"
+import { runNamedTest } from "@/analysis/tests"
+import { verifyClaimsDeterministically } from "@/verify/claims"
+import { recomputeRecord } from "@/verify/recompute"
+import type { InvestigationRecord, Observation, Recommendation } from "@/domain/schemas"
+
+describe("deterministic claim verification and counterfactual recompute", () => {
+  const { pack } = generatePackAndTruth("main")
+  const collectMainObservations = (): Observation[] => [
+    ...runNamedTest(pack, "T1").observations,
+    ...runNamedTest(pack, "T2").observations,
+    ...runNamedTest(pack, "T3").observations,
+    ...runNamedTest(pack, "T4").observations,
+    ...runNamedTest(pack, "T5").observations,
+    ...runNamedTest(pack, "T6").observations,
+    ...runNamedTest(pack, "T7").observations,
+    ...runNamedTest(pack, "T8").observations,
+    ...runNamedTest(pack, "T9").observations,
+    ...runNamedTest(pack, "T10").observations,
+    ...runNamedTest(pack, "T11").observations,
+  ]
+
+  const observations = collectMainObservations()
+  const t5Obs = observations.find((o) => o.id === "obs-t5-canary")!
+  const t4PostObs = observations.find((o) => o.id === "obs-t4-post")!
+  const t3MixObs = observations.find((o) => o.id === "obs-t3-mix")!
+  const t9PostObs = observations.find((o) => o.id === "obs-t9-post")!
+
+  const sampleRec: Recommendation = {
+    id: "rec-1",
+    title: "Roll back auth.sso_redirect_v2 for Entra tenants",
+    summary: "Mitigate Entra SSO redirect failures.",
+    strength: "proceed",
+    requiresClaims: ["claim-release"],
+    nextSteps: ["Disable auth.sso_redirect_v2 for Entra tenants pending human sign-off."],
+    unresolvedQuestions: ["Root cause of AADSTS50011 callback mismatch in Okta edge cases."],
+    introducedAtSeq: 20,
+  }
+
+  it("passes grounded claims and rejects missing evidence IDs, wrong numbers, and unsupported causal claims", () => {
+    const valid = verifyClaimsDeterministically({
+      rawClaims: [
+        {
+          id: "claim-release",
+          hypothesisId: "hyp-1",
+          category: "release_regression",
+          text: `auth.sso_redirect_v2 caused a ${t5Obs.comparison!.diffPp.toFixed(1)} pp drop in exposed Entra completion (${(t5Obs.comparison!.rateB * 100).toFixed(1)}% vs ${(t5Obs.comparison!.rateA * 100).toFixed(1)}%).`,
+          isQuasiExperimental: true,
+          evidenceIds: ["obs-t4-pre", "obs-t4-post", "obs-t5-canary"],
+          introducedAtSeq: 18,
+        },
+        {
+          id: "claim-mix",
+          hypothesisId: "hyp-2",
+          category: "mix_shift",
+          text: `Paid social volume surge caused a ${t3MixObs.mixAdjusted!.mixExplainedPp.toFixed(1)} pp drop.`,
+          isQuasiExperimental: false,
+          evidenceIds: ["obs-t3-mix"],
+          introducedAtSeq: 19,
+        },
+      ],
+      observations,
+      recommendations: [sampleRec],
+      pack,
+    })
+
+    expect(valid.claims[0]!.status).toBe("supported")
+    expect(valid.claims[0]!.causalLanguageFlagged).toBe(false)
+    expect(valid.claims[1]!.status).toBe("partially_supported")
+    // Causal verb on observational mix_shift claim must be flagged and label-qualified
+    expect(valid.claims[1]!.causalLanguageFlagged).toBe(true)
+    expect(valid.claims[1]!.verifiedText).toContain("[Qualified")
+    expect(valid.recommendations[0]!.strength).toBe("proceed")
+
+    // Bad fixtures:
+    const bad = verifyClaimsDeterministically({
+      rawClaims: [
+        {
+          id: "bad-missing-ids",
+          hypothesisId: null,
+          category: "release_regression",
+          text: "Release caused an outage.",
+          isQuasiExperimental: true,
+          evidenceIds: [],
+          introducedAtSeq: 18,
+        },
+        {
+          id: "bad-wrong-number",
+          hypothesisId: null,
+          category: "release_regression",
+          text: "Entra dropped by 92.4% after release.",
+          isQuasiExperimental: true,
+          evidenceIds: ["obs-t4-post", "obs-t5-canary"],
+          introducedAtSeq: 19,
+        },
+        {
+          id: "bad-unsupported-causal",
+          hypothesisId: null,
+          category: "pricing_or_checklist_red_herring",
+          text: `Pricing copy caused a ${t9PostObs.comparison!.diffPp.toFixed(1)} pp shift.`,
+          isQuasiExperimental: false,
+          evidenceIds: ["obs-t9-post"],
+          introducedAtSeq: 20,
+        },
+      ],
+      observations,
+      recommendations: [
+        { ...sampleRec, requiresClaims: ["bad-missing-ids"] },
+      ],
+      pack,
+    })
+
+    expect(bad.claims[0]!.status).toBe("insufficient_evidence")
+    expect(
+      bad.claims[0]!.verifierChecks.find((c) => c.rule === "has-evidence-ids")?.passed
+    ).toBe(false)
+
+    expect(bad.claims[1]!.status).toBe("insufficient_evidence")
+    expect(
+      bad.claims[1]!.verifierChecks.find((c) => c.rule === "numbers-grounded")?.passed
+    ).toBe(false)
+
+    expect(bad.claims[2]!.status).toBe("contradicted")
+    expect(bad.claims[2]!.causalLanguageFlagged).toBe(true)
+    expect(bad.recommendations[0]!.strength).toBe("withhold")
+    expect(t4PostObs.id).toBe("obs-t4-post")
+  })
+
+  it("recomputes counterfactuals cleanly: excluding deployments_flags withholds recommendation and disabling dedup alters T1", () => {
+    const initialClaims = verifyClaimsDeterministically({
+      rawClaims: [
+        {
+          id: "claim-release",
+          hypothesisId: "hyp-1",
+          category: "release_regression",
+          text: `Entra completion dropped ${t5Obs.comparison!.diffPp.toFixed(1)} pp under 50% flag exposure.`,
+          isQuasiExperimental: true,
+          evidenceIds: ["obs-t4-pre", "obs-t4-post", "obs-t5-canary"],
+          introducedAtSeq: 18,
+        },
+      ],
+      observations,
+      recommendations: [sampleRec],
+      pack,
+    })
+
+    const baseRecord: InvestigationRecord = {
+      id: "rec-test",
+      request: {
+        question: "Why did onboarding fall?",
+        variant: "main",
+        system: "orchestrated",
+        asOf: pack.asOf,
+      },
+      packSha256: pack.packSha256,
+      sources: pack.sources,
+      questionNode: {
+        id: "q-1",
+        title: "Onboarding drop",
+        question: "Why did onboarding fall?",
+        introducedAtSeq: 0,
+      },
+      hypotheses: [
+        {
+          id: "hyp-1",
+          kind: "model_hypothesis",
+          category: "release_regression",
+          title: "Entra SSO regression",
+          statement: "v4.18.0 flag regressed Entra SSO.",
+          authorAgent: "coordinator",
+          falsifiableTestIds: ["T4", "T5"],
+          status: "supported",
+          introducedAtSeq: 2,
+        },
+      ],
+      tests: [
+        {
+          id: "test-t5",
+          testId: "T5",
+          title: "50% canary test",
+          description: "Entra canary",
+          observationIds: ["obs-t5-canary"],
+          outcomeSummary: "ok",
+          status: "completed",
+          introducedAtSeq: 10,
+        },
+      ],
+      observations,
+      claims: initialClaims.claims,
+      contradictions: [],
+      recommendations: initialClaims.recommendations,
+      decisions: [
+        {
+          id: "dec-1",
+          title: "Operator decision",
+          prompt: "Approve rollback?",
+          actionLabel: "Approve",
+          requiresHumanApproval: true,
+          recommendationId: "rec-1",
+          approvalState: "pending",
+          introducedAtSeq: 21,
+        },
+      ],
+      relations: [],
+      injectionFlags: initialClaims.injectionFlags,
+      unresolvedQuestions: [],
+      trace: {
+        runId: "rec-test",
+        system: "deterministic-fixture",
+        executionMode: "deterministic-fixture",
+        modelConfig: {
+          defaultModel: "deterministic",
+          reasoningEffort: "n/a",
+          roleModels: {},
+        },
+        startedAt: "2026-10-20T00:00:00Z",
+        completedAt: "2026-10-20T00:00:01Z",
+        durationMs: 100,
+        status: "completed",
+        totalToolCalls: 11,
+        totalUsage: { requests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0 },
+        events: [],
+      },
+      verificationSummary: initialClaims.summary,
+    }
+
+    const noFlags = recomputeRecord(baseRecord, pack, {
+      excludedSources: ["deployments_flags"],
+    })
+    expect(noFlags.claims[0]!.status).toBe("insufficient_evidence")
+    expect(noFlags.recommendations[0]!.strength).toBe("withhold")
+    expect(
+      noFlags.observations.find((o) => o.id === "obs-t5-canary")?.status
+    ).toBe("unavailable")
+
+    const noDedup = recomputeRecord(baseRecord, pack, {
+      assumptions: { dedupSignups: false },
+    })
+    const origT1Post = baseRecord.observations.find((o) => o.id === "obs-t1-post")!
+    const noDedupT1Post = noDedup.observations.find((o) => o.id === "obs-t1-post")!
+    expect(noDedupT1Post.rows[0]!.denominator).toBeGreaterThan(
+      origT1Post.rows[0]!.denominator
+    )
+
+    const win7 = recomputeRecord(baseRecord, pack, {
+      assumptions: { windowDays: 7 },
+    })
+    const win7T1Post = win7.observations.find((o) => o.id === "obs-t1-post")!
+    expect(win7T1Post.rows[0]!.numerator).toBeLessThan(
+      origT1Post.rows[0]!.numerator
+    )
+  })
+})

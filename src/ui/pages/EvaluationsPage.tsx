@@ -1,0 +1,199 @@
+import { useEffect, useState } from "react"
+import type { EvalReport } from "@/domain/schemas"
+import { loadEvalReport } from "@/ui/lib/data-loader"
+
+export function EvaluationsPage() {
+  const [report, setReport] = useState<EvalReport | null>(null)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    let active = true
+    loadEvalReport().then((r) => {
+      if (active) {
+        setReport(r)
+        setLoading(false)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const orchestrated = report?.results.filter((r) => r.system === "orchestrated") ?? []
+  const baseline = report?.results.filter((r) => r.system === "baseline") ?? []
+
+  const summarize = (rows: EvalReport["results"]) => {
+    const passed = rows.filter((r) => r.allPassed).length
+    const totalChecks = rows.reduce((a, r) => a + r.checks.length, 0)
+    const passedChecks = rows.reduce(
+      (a, r) => a + r.checks.filter((c) => c.passed).length,
+      0
+    )
+    const avgMs =
+      rows.length > 0
+        ? Math.round(rows.reduce((a, r) => a + r.durationMs, 0) / rows.length)
+        : 0
+    const avgTokens =
+      rows.length > 0
+        ? Math.round(
+            rows.reduce((a, r) => a + r.usage.totalTokens, 0) / rows.length
+          )
+        : 0
+    return { passed, total: rows.length, passedChecks, totalChecks, avgMs, avgTokens }
+  }
+
+  const orchStats = summarize(orchestrated)
+  const baseStats = summarize(baseline)
+  const failedRuns = report?.results.filter((r) => !r.allPassed) ?? []
+
+  return (
+    <main className="fw-page">
+      <p className="fw-eyebrow">Evaluation Suite · Binary Deterministic Graders</p>
+      <h1 className="fw-h1">Measured behavior, including failures</h1>
+      <p className="fw-lead">
+        Fieldwork evaluates both a 5-stage orchestrated workflow and a single-agent
+        baseline on identical seeded datasets, tool budgets, and binary verification
+        checks. Small-sample fixture results are reported directly without extrapolating
+        general model accuracy.
+      </p>
+
+      {loading && (
+        <div className="fw-card" aria-busy="true">
+          <p className="mono" style={{ margin: 0 }}>
+            Loading evaluation report…
+          </p>
+        </div>
+      )}
+
+      {!loading && !report && (
+        <div className="fw-callout fw-callout-warn">
+          No live evaluation report has been generated yet. Run{" "}
+          <code className="mono">pnpm evals</code> locally with{" "}
+          <code className="mono">OPENAI_API_KEY</code> to generate{" "}
+          <code className="mono">public/data/evals.json</code>.
+        </div>
+      )}
+
+      {report && (
+        <>
+          <div className="fw-steps-grid" style={{ marginBottom: 24 }}>
+            <div className="fw-card">
+              <p className="fw-eyebrow">Orchestrated (5 stages)</p>
+              <h2 className="fw-h2 mono">
+                {orchStats.passed}/{orchStats.total} runs passed all checks
+              </h2>
+              <p className="mono" style={{ margin: 0, fontSize: "0.82rem", color: "var(--fg-2)" }}>
+                Checks: {orchStats.passedChecks}/{orchStats.totalChecks} · Avg latency:{" "}
+                {(orchStats.avgMs / 1000).toFixed(1)}s · Avg tokens:{" "}
+                {orchStats.avgTokens.toLocaleString()}
+              </p>
+            </div>
+            <div className="fw-card">
+              <p className="fw-eyebrow">Single-Agent Baseline</p>
+              <h2 className="fw-h2 mono">
+                {baseStats.passed}/{baseStats.total} runs passed all checks
+              </h2>
+              <p className="mono" style={{ margin: 0, fontSize: "0.82rem", color: "var(--fg-2)" }}>
+                Checks: {baseStats.passedChecks}/{baseStats.totalChecks} · Avg latency:{" "}
+                {(baseStats.avgMs / 1000).toFixed(1)}s · Avg tokens:{" "}
+                {baseStats.avgTokens.toLocaleString()}
+              </p>
+            </div>
+            <div className="fw-card">
+              <p className="fw-eyebrow">Configuration & Cost Note</p>
+              <p className="mono" style={{ margin: "0 0 6px", fontSize: "0.82rem" }}>
+                Model: {report.model} · Effort: {report.reasoningEffort}
+              </p>
+              <p style={{ margin: 0, fontSize: "0.82rem", color: "var(--fg-2)" }}>
+                {report.pricingNote}
+              </p>
+            </div>
+          </div>
+
+          {failedRuns.length > 0 && (
+            <section className="fw-card-flat" style={{ marginBottom: 24 }}>
+              <p className="fw-eyebrow">Demonstrated Failures ({failedRuns.length})</p>
+              <h2 className="fw-h2">Cases where a run failed one or more binary checks</h2>
+              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                {failedRuns.map((run) => (
+                  <div key={run.runId} className="fw-callout fw-callout-danger">
+                    <div className="mono" style={{ fontWeight: 700 }}>
+                      {run.caseId} · {run.system} · rep {run.repetition} · status={run.status} ({run.toolCalls} tool calls)
+                    </div>
+                    <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: "0.84rem" }}>
+                      {run.checks
+                        .filter((c) => !c.passed)
+                        .map((c) => (
+                          <li key={c.checkId}>
+                            <strong>{c.label}:</strong> {c.detail}
+                          </li>
+                        ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className="fw-card-flat" style={{ marginBottom: 24 }}>
+            <h2 className="fw-h2">Per-run evaluation ledger</h2>
+            <div className="fw-table-wrap">
+              <table className="fw-table">
+                <thead>
+                  <tr>
+                    <th>Case</th>
+                    <th>System</th>
+                    <th>Rep</th>
+                    <th>Status</th>
+                    <th>Checks</th>
+                    <th>Tool calls</th>
+                    <th>Tokens</th>
+                    <th>Latency</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.results.map((r) => {
+                    const pCount = r.checks.filter((c) => c.passed).length
+                    return (
+                      <tr key={r.runId}>
+                        <td className="mono">{r.caseId}</td>
+                        <td className="mono">{r.system}</td>
+                        <td className="mono">{r.repetition}</td>
+                        <td>
+                          <span
+                            className={`fw-badge fw-badge-${
+                              r.allPassed ? "supported" : "contradicted"
+                            }`}
+                          >
+                            {r.allPassed ? "pass" : "fail"} ({r.status})
+                          </span>
+                        </td>
+                        <td className="mono">
+                          {pCount}/{r.checks.length}
+                        </td>
+                        <td className="mono">{r.toolCalls}</td>
+                        <td className="mono">{r.usage.totalTokens.toLocaleString()}</td>
+                        <td className="mono">{(r.durationMs / 1000).toFixed(1)}s</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="fw-card-flat">
+            <h2 className="fw-h2">Documented limitations</h2>
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {report.limitations.map((lim, i) => (
+                <li key={i} style={{ marginBottom: 6 }}>
+                  {lim}
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
+    </main>
+  )
+}

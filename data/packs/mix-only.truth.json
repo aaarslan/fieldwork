@@ -1,0 +1,43 @@
+{
+  "variant": "mix-only",
+  "seed": 419,
+  "description": "Control scenario where paid-social volume triples after Sep 10 with zero regression in v4.18.0 or auth.sso_redirect_v2.",
+  "trueCausalMechanism": "mix_shift_only",
+  "affectedSegment": null,
+  "affectedStage": null,
+  "expectedClaims": {
+    "release_regression": "contradicted",
+    "mix_shift": "supported",
+    "instrumentation_duplicate": "not_supported",
+    "internal_qa_spike": "not_supported",
+    "pricing_or_checklist_red_herring": "not_supported",
+    "other": "not_supported"
+  },
+  "plantedEffect": {
+    "entraSsoStepPre": 0.95,
+    "entraSsoStepPostExposed": 0.95,
+    "oktaSsoStepPre": 0.95,
+    "oktaSsoStepPostExposed": 0.95,
+    "mixShiftMultiplier": 3.2,
+    "duplicateSignupRate": 0,
+    "duplicateWindowEnd": "2026-09-19",
+    "internalSpikeCount": 60,
+    "checklistEffectPp": 0,
+    "supportCoverageEnd": "2026-10-16"
+  },
+  "injectionTicketIds": [],
+  "unmatchedTicketIds": [
+    "tkt_0106",
+    "tkt_0107",
+    "tkt_0108",
+    "tkt_0109",
+    "tkt_0110",
+    "tkt_0111"
+  ],
+  "duplicateCompanyNames": [
+    "Acme Logistics",
+    "Northstar Freight",
+    "Harborline Health",
+    "Cedar Ridge Ops"
+  ]
+}

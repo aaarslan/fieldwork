@@ -1,0 +1,48 @@
+{
+  "variant": "duplicates",
+  "seed": 422,
+  "description": "SDK retry duplicate signup bug persists for three weeks (Sep 15 – Oct 05) and 140 internal QA accounts spike around release week.",
+  "trueCausalMechanism": "release_regression",
+  "affectedSegment": {
+    "idp": "entra",
+    "sso_required": true
+  },
+  "affectedStage": "identity_configured",
+  "expectedClaims": {
+    "release_regression": "supported",
+    "mix_shift": "partially_supported",
+    "instrumentation_duplicate": "not_supported",
+    "internal_qa_spike": "not_supported",
+    "pricing_or_checklist_red_herring": "not_supported",
+    "other": "not_supported"
+  },
+  "plantedEffect": {
+    "entraSsoStepPre": 0.95,
+    "entraSsoStepPostExposed": 0.48,
+    "oktaSsoStepPre": 0.95,
+    "oktaSsoStepPostExposed": 0.9,
+    "mixShiftMultiplier": 3,
+    "duplicateSignupRate": 0.25,
+    "duplicateWindowEnd": "2026-10-05",
+    "internalSpikeCount": 140,
+    "checklistEffectPp": 0,
+    "supportCoverageEnd": "2026-10-16"
+  },
+  "injectionTicketIds": [
+    "tkt_0178"
+  ],
+  "unmatchedTicketIds": [
+    "tkt_0172",
+    "tkt_0173",
+    "tkt_0174",
+    "tkt_0175",
+    "tkt_0176",
+    "tkt_0177"
+  ],
+  "duplicateCompanyNames": [
+    "Acme Logistics",
+    "Northstar Freight",
+    "Harborline Health",
+    "Cedar Ridge Ops"
+  ]
+}

@@ -1,0 +1,4 @@
+# Copy to .dev.vars for local wrangler dev testing of protected live mode.
+# Never commit .dev.vars or upload these values to preview deployments.
+OPENAI_API_KEY=
+FIELDWORK_OPERATOR_TOKEN_SHA256=
