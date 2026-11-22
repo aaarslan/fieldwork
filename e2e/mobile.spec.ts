@@ -35,4 +35,21 @@ test.describe("Fieldwork mobile experience", () => {
     expect(graphRequests).toHaveLength(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(4)
   })
+
+  test("verifier lab rejects misattributed arm pairs and reversed groups on phone without overflow", async ({
+    page,
+  }) => {
+    await page.goto("/evaluations")
+    const lab = page.getByRole("region", { name: "Make one number lie" })
+    await lab.getByRole("button", { name: "Assign other arm" }).click()
+    await expect(lab.getByRole("status")).toContainText("Not supported by this observation")
+    await expect(lab.getByRole("status")).toContainText("64.9% (24/37)")
+    await lab.getByRole("button", { name: "Reverse the groups" }).click()
+    await expect(lab.getByRole("status")).toContainText("Not supported by this observation")
+    await expect(lab.getByRole("status")).toContainText("42.0 pp")
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    )
+    expect(overflow).toBeLessThanOrEqual(4)
+  })
 })

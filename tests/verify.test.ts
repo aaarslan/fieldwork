@@ -60,7 +60,11 @@ describe("deterministic claim verification and counterfactual recompute", () => 
 
     expect(check("Entra completion fell by 42.0 pp from 64.9% (24/37) to 22.9% (8/35).")).toBe(true)
     expect(check("Exposed −42.0 percentage points (95% CI −59.1 to −19.2 pp).")).toBe(true)
+    expect(check("Exposed accounts completed 42.0 pp lower than unexposed accounts.")).toBe(true)
+    expect(check("Unexposed accounts completed 42.0 pp higher than exposed accounts.")).toBe(true)
     expect(check("Exposed accounts completed 42.0 pp lower (95% CI −59.1 to −19.2 pp).")).toBe(true)
+    expect(check("Unexposed vs exposed: +42.0 pp (95% CI +19.2 to +59.1 pp).")).toBe(true)
+    expect(check("Exposed completion was 22.9% (8/35) and unexposed was 64.9% (24/37).")).toBe(true)
     expect(check("22.9% completed (8 of 35) vs 64.9% completed (24 of 37).")).toBe(true)
     expect(check("8/35 (22.9%) exposed vs 24/37 (64.9%) unexposed.")).toBe(true)
     expect(check("Exposed completion was 22.9% (n=35) and 22.9% of 35 accounts.")).toBe(true)
@@ -89,12 +93,37 @@ describe("deterministic claim verification and counterfactual recompute", () => 
       "Exposed completion was 22.9% of 37 accounts.",
       "Exposed rate was 22.9% (95% Wilson CI 48.7% to 78.2%).",
       "Exposed rate was 22.9% (8/35; 95% Wilson CI 48.7% to 78.2%).",
+      "Exposed completion was 64.9% (24/37).",
+      "Unexposed completion was 22.9% (8/35).",
+      "Exposed completion was 64.9%.",
+      "Unexposed completion was 22.9%.",
+      "Exposed completion was 24/37.",
+      "Unexposed completion was 8/35.",
+      "For exposed accounts, completion was 64.9% (24/37).",
+      "64.9% (24/37) exposed vs 22.9% (8/35) unexposed.",
+      "Holdout completion was 22.9% (8/35).",
+      "Unexposed accounts completed 42.0 pp lower than exposed accounts.",
+      "Holdout accounts completed 42.0 pp lower than exposed accounts.",
+      "Unexposed accounts fell 42.0 pp below exposed accounts.",
+      "Unexposed accounts trailed exposed accounts by 42.0 pp.",
+      "Exposed accounts outperformed unexposed accounts by 42.0 pp.",
+      "42.0 pp lower in unexposed than exposed accounts.",
+      "Compared with exposed accounts, unexposed accounts completed 42.0 pp lower.",
+      "Unexposed vs exposed: −42.0 pp (95% CI −59.1 to −19.2 pp).",
+      "Unexposed accounts dropped by 42.0 pp.",
+      "Completion was 42.0 pp lower than exposed accounts.",
+      "Entra completion fell from 22.9% (8/35) to 64.9% (24/37).",
+      "Entra completion rose from 64.9% (24/37) to 22.9% (8/35).",
       "95% CI −49.1 to −19.2 pp.",
     ]) expect(check(text), text).toBe(false)
 
-    // Cross-observation CI grafting must also fail even when both intervals exist in cited observations
+    // Cross-observation CI grafting and wrong provider/period attribution must fail
+    const t4PreObs = observations.find((o) => o.id === "obs-t4-pre")!
     expect(check("Entra fell −42.0 pp (95% CI −12.1 to −6.0 pp).", [t1PostObs, t5Obs])).toBe(false)
     expect(check("Aggregate fell −9.1 pp; 95% CI −59.1 to −19.2 pp.", [t1PostObs, t5Obs])).toBe(false)
+    expect(check("Okta completion fell from 64.9% to 41.6%.", [t4PreObs, t4PostObs])).toBe(false)
+    expect(check("Entra pre-release completion was 41.6%.", [t4PreObs, t4PostObs])).toBe(false)
+    expect(check("Entra post-release completion was 64.9%.", [t4PreObs, t4PostObs])).toBe(false)
 
     // Every recorded claim in the primary orchestrated run remains grounded
     const mainRunPath = path.resolve(import.meta.dirname, "..", "data", "runs", "main-orchestrated.json")
