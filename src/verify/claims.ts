@@ -24,6 +24,21 @@ export interface RawClaimInput {
 const MATCH_TOLERANCE = 0.25
 const DOWN = /^(?:declin\w*|decreas\w*|drop\w*|fell|fall\w*|lower(?:ed)?|down|reduc\w*)\b/i
 const UP = /^(?:increas\w*|ris\w*|rose|higher|up|gain\w*|rais\w*)\b/i
+const PAIR_BREAK =
+  /\b(?:vs\.?|versus|to|from|and|or|but|while|whereas|compared|against|than|was|were|is|are|fell|rose|dropped|increased|reached)\b/i
+
+interface RateEntry {
+  ratePct: number
+  numerator: number
+  denominator: number
+  ratio: string
+  wilson95: [number, number] | null
+}
+
+interface ChangeEntry {
+  diffPp: number
+  newcombe95: [number, number]
+}
 
 function citedMeasurements(observations: Observation[]) {
   const rates: number[] = []
@@ -31,22 +46,60 @@ function citedMeasurements(observations: Observation[]) {
   const rateIntervals: [number, number][] = []
   const changeIntervals: [number, number][] = []
   const fractions = new Set<string>()
+  const rateEntries: RateEntry[] = []
+  const changeEntries: ChangeEntry[] = []
   let hasCanary = false
 
   for (const observation of observations) {
     if (observation.status !== "ok" && observation.status !== "stale") continue
     for (const row of observation.rows) {
-      fractions.add(`${row.numerator}/${row.denominator}`)
-      if (row.rate !== null) rates.push(row.rate * 100)
-      if (row.wilson95) rateIntervals.push([row.wilson95[0] * 100, row.wilson95[1] * 100])
+      const ratio = `${row.numerator}/${row.denominator}`
+      fractions.add(ratio)
+      const wilson95: [number, number] | null = row.wilson95
+        ? [row.wilson95[0] * 100, row.wilson95[1] * 100]
+        : null
+      if (wilson95) rateIntervals.push(wilson95)
+      if (row.rate !== null) {
+        const ratePct = row.rate * 100
+        rates.push(ratePct)
+        rateEntries.push({
+          ratePct,
+          numerator: row.numerator,
+          denominator: row.denominator,
+          ratio,
+          wilson95,
+        })
+      }
     }
     if (observation.comparison) {
       const { comparison } = observation
-      fractions.add(`${comparison.numeratorA}/${comparison.denominatorA}`)
-      fractions.add(`${comparison.numeratorB}/${comparison.denominatorB}`)
+      const ratioA = `${comparison.numeratorA}/${comparison.denominatorA}`
+      const ratioB = `${comparison.numeratorB}/${comparison.denominatorB}`
+      fractions.add(ratioA)
+      fractions.add(ratioB)
       rates.push(comparison.rateA * 100, comparison.rateB * 100)
+      rateEntries.push(
+        {
+          ratePct: comparison.rateA * 100,
+          numerator: comparison.numeratorA,
+          denominator: comparison.denominatorA,
+          ratio: ratioA,
+          wilson95: null,
+        },
+        {
+          ratePct: comparison.rateB * 100,
+          numerator: comparison.numeratorB,
+          denominator: comparison.denominatorB,
+          ratio: ratioB,
+          wilson95: null,
+        }
+      )
       changes.push(comparison.diffPp)
       changeIntervals.push(comparison.newcombe95)
+      changeEntries.push({
+        diffPp: comparison.diffPp,
+        newcombe95: comparison.newcombe95,
+      })
       if (observation.testId === "T5") hasCanary = true
     }
     if (observation.mixAdjusted) {
@@ -56,7 +109,16 @@ function citedMeasurements(observations: Observation[]) {
     }
   }
 
-  return { rates, changes, rateIntervals, changeIntervals, fractions, hasCanary }
+  return {
+    rates,
+    changes,
+    rateIntervals,
+    changeIntervals,
+    fractions,
+    rateEntries,
+    changeEntries,
+    hasCanary,
+  }
 }
 
 function direction(prefix: string, suffix: string) {
@@ -70,6 +132,40 @@ function sameNumber(a: number, b: number) {
   return Math.abs(a - b) <= MATCH_TOLERANCE
 }
 
+function parseCount(raw: string) {
+  return Number(raw.replaceAll(",", ""))
+}
+
+function sameChange(raw: string, before: string, after: string, expected: number) {
+  const value = Number(raw)
+  const sign = direction(before, after)
+  const explicitSign = /^[+-]/.test(raw)
+  const candidate = explicitSign || !sign ? value : value * sign
+  const compatible = !explicitSign || !sign || Math.sign(value) === sign || value === 0
+  return compatible && sameNumber(explicitSign || sign ? expected : Math.abs(expected), candidate)
+}
+
+function closeUnmatched(match: string) {
+  const trimmed = match.trim()
+  const parens = (trimmed.match(/\(/g) ?? []).length - (trimmed.match(/\)/g) ?? []).length
+  if (parens > 0) return `${trimmed}${")".repeat(parens)}`
+  const brackets = (trimmed.match(/\[/g) ?? []).length - (trimmed.match(/\]/g) ?? []).length
+  if (brackets > 0) return `${trimmed}${"]".repeat(brackets)}`
+  return trimmed
+}
+
+function isRateIntervalMatch(
+  match: string,
+  groups: { lowerPct?: string; upperPct?: string; unit?: string }
+) {
+  return (
+    groups.unit === "%" ||
+    Boolean(groups.lowerPct) ||
+    Boolean(groups.upperPct) ||
+    /wilson/i.test(match)
+  )
+}
+
 export function verifyNumbersAgainstObservations(
   text: string,
   citedObservations: Observation[]
@@ -80,20 +176,207 @@ export function verifyNumbersAgainstObservations(
   let normalized = text.replaceAll("−", "-").replaceAll(/[–—]/g, "-")
   const unitPattern = String.raw`%|pp\b|percentage[ -]points?\b`
   const valuePattern = String.raw`[+-]?\d+(?:\.\d+)?`
-  const intervalPattern = new RegExp(
-    String.raw`(?:95\s*%\s*(?:(?:newcombe|wilson)\s+)?(?:CI|confidence interval|interval)\s*:?\s*)[\[(]?(?<lower>${valuePattern})\s*%?\s*(?:,|to|-)\s*(?<upper>${valuePattern})\s*[\])]?(?:\s*(?<unit>${unitPattern}))?`,
-    "gi"
+  const countPattern = String.raw`\d[\d,]*`
+  const ratioSep = String.raw`(?:\/|\b(?:out\s+)?of\b)`
+  const descPattern = String.raw`(?:\s+[a-z][a-z0-9'-]*){0,4}`
+  const parenTailPattern = String.raw`(?:\s+[a-z][a-z0-9'-]*){0,3}`
+  const intervalCore = String.raw`95\s*%\s*(?:(?:newcombe|wilson)\s+)?(?:CI|confidence interval|interval)(?:\s+for\s+(?:the\s+)?(?:difference|gap|change|rate))?\s*:?\s*[\[(]?(?<lower>${valuePattern})\s*(?<lowerPct>%)?\s*(?:,|to|-)\s*(?<upper>${valuePattern})\s*(?<upperPct>%)?\s*[\])]?(?:\s*(?<unit>${unitPattern}))?`
+  const changeAfterPattern = String.raw`(?:\s+(?:lower|higher|down|up|difference|gap|drop|decline|shift|change|reduction|increase|gain|effect|residual)){0,2}`
+
+  const replaceChangeWithInterval = (pattern: RegExp) => {
+    normalized = normalized.replace(pattern, (match: string, ...args: unknown[]) => {
+      const offset = args.at(-3) as number
+      const full = args.at(-2) as string
+      const groups = args.at(-1) as {
+        val: string
+        after?: string
+        lower: string
+        upper: string
+        lowerPct?: string
+        upperPct?: string
+        unit?: string
+      }
+      checked += 1
+      const before = full.slice(Math.max(0, offset - 45), offset)
+      const lower = Number(groups.lower)
+      const upper = Number(groups.upper)
+      const matched =
+        !isRateIntervalMatch(match, groups) &&
+        cited.changeEntries.some(
+          (entry) =>
+            sameChange(groups.val, before, groups.after ?? "", entry.diffPp) &&
+            sameNumber(entry.newcombe95[0], lower) &&
+            sameNumber(entry.newcombe95[1], upper)
+        )
+      if (!matched) unmatched.push(closeUnmatched(match))
+      return " ".repeat(match.length)
+    })
+  }
+
+  replaceChangeWithInterval(
+    new RegExp(
+      String.raw`(?<![\w.,])(?<val>${valuePattern})\s*(?:pp\b|percentage[ -]points?\b)(?<after>${changeAfterPattern})\s*[\[(]\s*${intervalCore}\s*[\])]`,
+      "gi"
+    )
+  )
+  replaceChangeWithInterval(
+    new RegExp(
+      String.raw`(?<![\w.,])(?<val>${valuePattern})\s*(?:pp\b|percentage[ -]points?\b)(?<after>${changeAfterPattern})\s*[;,]\s*${intervalCore}`,
+      "gi"
+    )
   )
 
+  const rateWithIntervalPattern = new RegExp(
+    String.raw`(?<![\w.,])(?<rate>${valuePattern})\s*%(?<desc>${descPattern})\s*[\[(]\s*(?:(?:[nN]\s*=\s*)?(?<num>${countPattern})\s*${ratioSep}\s*(?<den>${countPattern})${parenTailPattern}\s*[;,]\s*)?${intervalCore}\s*[\])]`,
+    "gi"
+  )
+  normalized = normalized.replace(rateWithIntervalPattern, (match: string, ...args: unknown[]) => {
+    const groups = args.at(-1) as {
+      rate: string
+      desc?: string
+      num?: string
+      den?: string
+      lower: string
+      upper: string
+      lowerPct?: string
+      upperPct?: string
+      unit?: string
+    }
+    const desc = groups.desc ?? ""
+    if (!isRateIntervalMatch(match, groups) || PAIR_BREAK.test(desc)) return match
+    checked += 1
+    const rate = Number(groups.rate)
+    const lower = Number(groups.lower)
+    const upper = Number(groups.upper)
+    const ratio =
+      groups.num && groups.den ? `${parseCount(groups.num)}/${parseCount(groups.den)}` : null
+    const matched = cited.rateEntries.some(
+      (entry) =>
+        sameNumber(entry.ratePct, rate) &&
+        (ratio === null || entry.ratio === ratio) &&
+        entry.wilson95 !== null &&
+        sameNumber(entry.wilson95[0], lower) &&
+        sameNumber(entry.wilson95[1], upper)
+    )
+    if (!matched) unmatched.push(closeUnmatched(match))
+    return " ".repeat(match.length)
+  })
+
+  const intervalPattern = new RegExp(intervalCore, "gi")
   normalized = normalized.replace(intervalPattern, (match: string, ...args: unknown[]) => {
-    const groups = args.at(-1) as { lower: string; upper: string; unit?: string }
+    const groups = args.at(-1) as {
+      lower: string
+      upper: string
+      lowerPct?: string
+      upperPct?: string
+      unit?: string
+    }
     checked += 1
     const lower = Number(groups.lower)
     const upper = Number(groups.upper)
-    const intervals = groups.unit === "%" || /wilson/i.test(match)
+    const intervals = isRateIntervalMatch(match, groups)
       ? cited.rateIntervals
       : cited.changeIntervals
-    if (!intervals.some(([a, b]) => sameNumber(a, lower) && sameNumber(b, upper))) unmatched.push(match)
+    if (!intervals.some(([a, b]) => sameNumber(a, lower) && sameNumber(b, upper))) {
+      unmatched.push(closeUnmatched(match))
+    }
+    return " ".repeat(match.length)
+  })
+
+  const rateParenFractionPattern = new RegExp(
+    String.raw`(?<![\w.,])(?<rate>${valuePattern})\s*%(?<desc>${descPattern})\s*[\[(]\s*(?:[nN]\s*=\s*)?(?<num>${countPattern})\s*${ratioSep}\s*(?<den>${countPattern})${parenTailPattern}(?=\s*(?:[;,)\]]|$))(?:\s*[\])])?`,
+    "gi"
+  )
+  normalized = normalized.replace(rateParenFractionPattern, (match: string, ...args: unknown[]) => {
+    const groups = args.at(-1) as { rate: string; desc?: string; num: string; den: string }
+    const desc = groups.desc ?? ""
+    const rate = Number(groups.rate)
+    if (PAIR_BREAK.test(desc)) return match
+    if (rate === 50 && cited.hasCanary && /^\s*(?:rollout|canary)\b/i.test(desc)) return match
+    checked += 1
+    const ratio = `${parseCount(groups.num)}/${parseCount(groups.den)}`
+    if (!cited.rateEntries.some((entry) => sameNumber(entry.ratePct, rate) && entry.ratio === ratio)) {
+      unmatched.push(closeUnmatched(match))
+    }
+    return " ".repeat(match.length)
+  })
+
+  const rateInlineFractionPattern = new RegExp(
+    String.raw`(?<![\w.,])(?<rate>${valuePattern})\s*%\s*(?:=|,\s*(?:or\s+)?|\s+-\s+)\s*(?<num>${countPattern})\s*${ratioSep}\s*(?<den>${countPattern})\b`,
+    "gi"
+  )
+  normalized = normalized.replace(rateInlineFractionPattern, (match: string, ...args: unknown[]) => {
+    const groups = args.at(-1) as { rate: string; num: string; den: string }
+    checked += 1
+    const rate = Number(groups.rate)
+    const ratio = `${parseCount(groups.num)}/${parseCount(groups.den)}`
+    if (!cited.rateEntries.some((entry) => sameNumber(entry.ratePct, rate) && entry.ratio === ratio)) {
+      unmatched.push(match.trim())
+    }
+    return " ".repeat(match.length)
+  })
+
+  const fractionThenRatePattern = new RegExp(
+    String.raw`\b(?<num>${countPattern})\s*${ratioSep}\s*(?<den>${countPattern})(?<desc>(?:\s+[a-z][a-z0-9'-]*){0,3})\s*(?:[\[(]\s*(?<pRate>${valuePattern})\s*%\s*[\])]|(?:=|,\s*(?:or\s+)?|\s+-\s+)\s*(?<iRate>${valuePattern})\s*%)`,
+    "gi"
+  )
+  normalized = normalized.replace(fractionThenRatePattern, (match: string, ...args: unknown[]) => {
+    const groups = args.at(-1) as {
+      num: string
+      den: string
+      desc?: string
+      pRate?: string
+      iRate?: string
+    }
+    const desc = groups.desc ?? ""
+    if (PAIR_BREAK.test(desc)) return match
+    checked += 1
+    const rate = Number(groups.pRate ?? groups.iRate)
+    const ratio = `${parseCount(groups.num)}/${parseCount(groups.den)}`
+    if (!cited.rateEntries.some((entry) => sameNumber(entry.ratePct, rate) && entry.ratio === ratio)) {
+      unmatched.push(match.trim())
+    }
+    return " ".repeat(match.length)
+  })
+
+  const rateDenominatorPattern = new RegExp(
+    String.raw`(?<![\w.,])(?<rate>${valuePattern})\s*%(?<desc>${descPattern})\s*[\[(]\s*[nN]\s*=\s*(?<den>${countPattern})${parenTailPattern}(?=\s*(?:[;,)\]]|$))(?:\s*[\])])?`,
+    "gi"
+  )
+  normalized = normalized.replace(rateDenominatorPattern, (match: string, ...args: unknown[]) => {
+    const groups = args.at(-1) as { rate: string; desc?: string; den: string }
+    const desc = groups.desc ?? ""
+    const rate = Number(groups.rate)
+    if (PAIR_BREAK.test(desc)) return match
+    if (rate === 50 && cited.hasCanary && /^\s*(?:rollout|canary)\b/i.test(desc)) return match
+    checked += 1
+    const den = parseCount(groups.den)
+    if (
+      !cited.rateEntries.some(
+        (entry) => sameNumber(entry.ratePct, rate) && entry.denominator === den
+      )
+    ) {
+      unmatched.push(closeUnmatched(match))
+    }
+    return " ".repeat(match.length)
+  })
+
+  const rateOfDenominatorPattern = new RegExp(
+    String.raw`(?<![\w.,])(?<rate>${valuePattern})\s*%\s+of\s+(?<den>${countPattern})(?!\s*(?:\/|\b(?:out\s+)?of\b|%))`,
+    "gi"
+  )
+  normalized = normalized.replace(rateOfDenominatorPattern, (match: string, ...args: unknown[]) => {
+    const groups = args.at(-1) as { rate: string; den: string }
+    const rate = Number(groups.rate)
+    checked += 1
+    const den = parseCount(groups.den)
+    if (
+      !cited.rateEntries.some(
+        (entry) => sameNumber(entry.ratePct, rate) && entry.denominator === den
+      )
+    ) {
+      unmatched.push(match.trim())
+    }
     return " ".repeat(match.length)
   })
 
@@ -113,18 +396,14 @@ export function verifyNumbersAgainstObservations(
     }
 
     checked += 1
-    const sign = direction(before, after)
-    const explicitSign = /^[+-]/.test(raw)
-    const candidate = explicitSign || !sign ? value : value * sign
-    const compatible = !explicitSign || !sign || Math.sign(value) === sign || value === 0
-    if (!compatible || !cited.changes.some((change) =>
-      sameNumber(explicitSign || sign ? change : Math.abs(change), candidate)
-    )) unmatched.push(match[0])
+    if (!cited.changes.some((change) => sameChange(raw, before, after, change))) {
+      unmatched.push(match[0])
+    }
   }
 
   for (const match of normalized.matchAll(/\b(\d[\d,]*)\s*\/\s*(\d[\d,]*)\b/g)) {
     checked += 1
-    const ratio = `${Number(match[1]!.replaceAll(",", ""))}/${Number(match[2]!.replaceAll(",", ""))}`
+    const ratio = `${parseCount(match[1]!)}/${parseCount(match[2]!)}`
     if (!cited.fractions.has(ratio)) unmatched.push(match[0])
   }
 

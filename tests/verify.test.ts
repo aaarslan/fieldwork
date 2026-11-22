@@ -1,3 +1,5 @@
+import fs from "node:fs"
+import path from "node:path"
 import { describe, expect, it } from "vitest"
 import { generatePackAndTruth } from "@/data/generator"
 import { runNamedTest } from "@/analysis/tests"
@@ -51,10 +53,20 @@ describe("deterministic claim verification and counterfactual recompute", () => 
     expect(evaluateCategoryRule("mix_shift", duplicateObservations, duplicatePack, new Set(["deployments_flags"])).status).toBe("supported")
   })
 
-  it("does not confuse rates, signed changes, denominators, or confidence intervals", () => {
-    const check = (text: string) => verifyNumbersAgainstObservations(text, [t5Obs]).passed
+  it("does not confuse rates, signed changes, denominators, paired arms, or confidence intervals", () => {
+    const t1PostObs = observations.find((o) => o.id === "obs-t1-post")!
+    const check = (text: string, cited: Observation[] = [t5Obs]) =>
+      verifyNumbersAgainstObservations(text, cited).passed
+
     expect(check("Entra completion fell by 42.0 pp from 64.9% (24/37) to 22.9% (8/35).")).toBe(true)
     expect(check("Exposed −42.0 percentage points (95% CI −59.1 to −19.2 pp).")).toBe(true)
+    expect(check("Exposed accounts completed 42.0 pp lower (95% CI −59.1 to −19.2 pp).")).toBe(true)
+    expect(check("22.9% completed (8 of 35) vs 64.9% completed (24 of 37).")).toBe(true)
+    expect(check("8/35 (22.9%) exposed vs 24/37 (64.9%) unexposed.")).toBe(true)
+    expect(check("Exposed completion was 22.9% (n=35) and 22.9% of 35 accounts.")).toBe(true)
+    expect(check("Exposed rate was 22.9% (8/35; 95% Wilson CI 12.1% to 39.0%).")).toBe(true)
+    expect(check("Aggregate fell −9.1 pp (95% CI −12.1 to −6.0 pp); Entra fell −42.0 pp (95% CI −59.1 to −19.2 pp).", [t1PostObs, t5Obs])).toBe(true)
+
     for (const text of [
       "Completion increased by 42.0 pp.",
       "Completion changed by +42.0 pp.",
@@ -63,8 +75,37 @@ describe("deterministic claim verification and counterfactual recompute", () => 
       "The exposed rate was 35%.",
       "The change was 22.9 pp.",
       "Completion was 22.9% (8/37).",
+      "Exposed completion was 22.9% (24/37).",
+      "Unexposed completion was 64.9% (8/35).",
+      "Exposed 22.9% (24/37) vs unexposed 64.9% (8/35).",
+      "Exposed completion was 22.9% completed (24 of 37).",
+      "Exposed completion was 22.9% (24 out of 37).",
+      "Exposed completion was 22.9% (24/37 exposed).",
+      "24/37 (22.9%) completed.",
+      "24 of 37 exposed accounts (22.9%).",
+      "Exposed completion was 22.9% = 24/37.",
+      "Exposed completion was 22.9%, 24/37.",
+      "Exposed completion was 22.9% (n=37).",
+      "Exposed completion was 22.9% of 37 accounts.",
+      "Exposed rate was 22.9% (95% Wilson CI 48.7% to 78.2%).",
+      "Exposed rate was 22.9% (8/35; 95% Wilson CI 48.7% to 78.2%).",
       "95% CI −49.1 to −19.2 pp.",
     ]) expect(check(text), text).toBe(false)
+
+    // Cross-observation CI grafting must also fail even when both intervals exist in cited observations
+    expect(check("Entra fell −42.0 pp (95% CI −12.1 to −6.0 pp).", [t1PostObs, t5Obs])).toBe(false)
+    expect(check("Aggregate fell −9.1 pp; 95% CI −59.1 to −19.2 pp.", [t1PostObs, t5Obs])).toBe(false)
+
+    // Every recorded claim in the primary orchestrated run remains grounded
+    const mainRunPath = path.resolve(import.meta.dirname, "..", "data", "runs", "main-orchestrated.json")
+    const mainRun = JSON.parse(fs.readFileSync(mainRunPath, "utf8")) as InvestigationRecord
+    const obsMap = new Map(mainRun.observations.map((o) => [o.id, o]))
+    for (const claim of mainRun.claims) {
+      const cited = claim.evidenceIds
+        .map((id) => obsMap.get(id))
+        .filter((o): o is Observation => o !== undefined)
+      expect(verifyNumbersAgainstObservations(claim.text, cited).passed, claim.id).toBe(true)
+    }
   })
 
   it("passes grounded claims and rejects missing evidence IDs, wrong numbers, and unsupported causal claims", () => {

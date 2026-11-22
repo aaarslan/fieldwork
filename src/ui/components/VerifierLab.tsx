@@ -36,6 +36,7 @@ export function VerifierLab() {
     { label: "Reverse the direction", text: `Exposed accounts completed ${magnitude} pp higher than unexposed accounts.` },
     { label: "Swap the units", text: `The exposed completion rate was ${magnitude}%.` },
     { label: "Change the denominator", text: `Exposed completion was ${(comparison.rateB * 100).toFixed(1)}% (${comparison.numeratorB}/${comparison.denominatorA}).` },
+    { label: "Pair with other arm", text: `Exposed completion was ${(comparison.rateB * 100).toFixed(1)}% (${comparison.numeratorA}/${comparison.denominatorA}).` },
   ]
 
   return (
