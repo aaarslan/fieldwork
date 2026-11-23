@@ -69,6 +69,11 @@ describe("deterministic claim verification and counterfactual recompute", () => 
     expect(check("8/35 (22.9%) exposed vs 24/37 (64.9%) unexposed.")).toBe(true)
     expect(check("Exposed completion was 22.9% (n=35) and 22.9% of 35 accounts.")).toBe(true)
     expect(check("Exposed rate was 22.9% (8/35; 95% Wilson CI 12.1% to 39.0%).")).toBe(true)
+    expect(check("Exposed accounts: 95% Wilson CI 12.1% to 39.0%.")).toBe(true)
+    expect(check("Holdout accounts: 95% Wilson CI 48.7% to 78.2%.")).toBe(true)
+    expect(check("95% confidence interval for the rate 12.1 to 39.0 for exposed accounts.")).toBe(true)
+    expect(check("Exposed vs unexposed: 95% Newcombe CI −59.1 to −19.2 pp.")).toBe(true)
+    expect(check("Unexposed vs exposed: 95% Newcombe CI +19.2 to +59.1 pp.")).toBe(true)
     expect(check("Aggregate fell −9.1 pp (95% CI −12.1 to −6.0 pp); Entra fell −42.0 pp (95% CI −59.1 to −19.2 pp).", [t1PostObs, t5Obs])).toBe(true)
 
     for (const text of [
@@ -92,6 +97,13 @@ describe("deterministic claim verification and counterfactual recompute", () => 
       "Exposed completion was 22.9% (n=37).",
       "Exposed completion was 22.9% of 37 accounts.",
       "Exposed rate was 22.9% (95% Wilson CI 48.7% to 78.2%).",
+      "Exposed accounts: 95% Wilson CI 48.7% to 78.2%.",
+      "Exposed accounts: 95% Wilson CI 12.1 to 39.0 pp.",
+      "Exposed vs unexposed: 95% Newcombe CI −59.1% to −19.2%.",
+      "95% Wilson CI 12.1% to 39.0% for unexposed accounts.",
+      "Exposed rate was 22.9%; 95% Wilson CI 48.7% to 78.2%.",
+      "Unexposed vs exposed: 95% Newcombe CI −59.1 to −19.2 pp.",
+      "Exposed vs unexposed: 95% Newcombe CI +19.2 to +59.1 pp.",
       "Exposed rate was 22.9% (8/35; 95% Wilson CI 48.7% to 78.2%).",
       "Exposed completion was 64.9% (24/37).",
       "Unexposed completion was 22.9% (8/35).",
