@@ -36,7 +36,7 @@ const HYPOTHESIS_CHOICES: { value: "" | HypothesisCategory; label: string }[] = 
   { value: "release_regression", label: "Check the Entra rollout" },
   { value: "mix_shift", label: "Check paid-social mix shift" },
   { value: "instrumentation_duplicate", label: "Check duplicate signups" },
-  { value: "pricing_or_checklist_red_herring", label: "Check checklist and pricing changes" },
+  { value: "pricing_or_checklist_red_herring", label: "Check checklist and pricing" },
 ]
 
 export function ChallengePanel({
@@ -214,8 +214,8 @@ export function ChallengePanel({
                 })
               }
             >
-              <option value={4}>4 weeks pre vs 4 weeks post (default)</option>
-              <option value={2}>2 weeks pre vs 2 weeks post (tighter window)</option>
+              <option value={4}>4 weeks before and after (default)</option>
+              <option value={2}>2 weeks before and after</option>
             </select>
           </div>
 

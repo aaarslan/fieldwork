@@ -53,3 +53,53 @@ test.describe("Fieldwork mobile experience", () => {
     expect(overflow).toBeLessThanOrEqual(4)
   })
 })
+
+test("workspace selects reserve room for their chevrons at 320px", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto("/investigation/main-orchestrated")
+  await expect(page.getByLabel("Select recorded run")).toBeVisible()
+
+  async function expectInset(id: string) {
+    const control = page.locator(id)
+    await expect(control).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const layout = await control.evaluate((select: HTMLSelectElement) => {
+      const style = getComputedStyle(select)
+      const canvas = document.createElement("canvas").getContext("2d")!
+      canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      const labelWidth = canvas.measureText(select.selectedOptions[0]!.label.trim()).width
+      const paddingStart = parseFloat(style.paddingInlineStart)
+      const paddingEnd = parseFloat(style.paddingInlineEnd)
+      return {
+        appearance: style.appearance,
+        paddingEnd,
+        textFits: labelWidth <= select.clientWidth - paddingStart - paddingEnd + 1,
+      }
+    })
+    expect(layout.appearance).toBe("none")
+    expect(layout.paddingEnd).toBeGreaterThanOrEqual(32)
+    expect(layout.textFits).toBe(true)
+  }
+
+  await expectInset("#fw-run-select")
+  await page.getByRole("tab", { name: "Canvas" }).click()
+  await expectInset("#fw-type-filter")
+  await expectInset("#fw-speed")
+  await page.getByLabel("Speed").selectOption("4")
+  await expectInset("#fw-speed")
+
+  await page.getByRole("tab", { name: "Challenge" }).click()
+  for (const [id, option] of [
+    ["#fw-cf-window", "7"],
+    ["#fw-cf-period", "2"],
+    ["#fw-cf-primary", "pricing_or_checklist_red_herring"],
+  ]) {
+    await expectInset(id)
+    await page.locator(id).selectOption(option)
+    await expectInset(id)
+  }
+
+  await page.emulateMedia({ forcedColors: "active" })
+  await expect(page.locator("#fw-cf-period")).toHaveCSS("appearance", "auto")
+  await expect(page.locator("#fw-cf-period")).toHaveCSS("background-image", "none")
+})

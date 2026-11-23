@@ -95,8 +95,7 @@ export function PlaybackBar({
         </label>
         <select
           id="fw-speed"
-          className="fw-select mono"
-          style={{ width: "auto", padding: "4px 8px", fontSize: "0.78rem" }}
+          className="fw-select fw-select--compact mono"
           value={speed}
           onChange={(e) => onSpeedChange(Number(e.target.value) as 1 | 2 | 4)}
         >
