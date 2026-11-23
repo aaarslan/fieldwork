@@ -55,13 +55,6 @@ export function TopBar({ route }: TopBarProps) {
           >
             How It Works
           </a>
-          <a
-            href="/live"
-            onClick={go("/live")}
-            aria-current={route.name === "live" ? "page" : undefined}
-          >
-            Live Mode
-          </a>
         </nav>
 
         <div className="fw-topbar-right">

@@ -4,7 +4,7 @@ import { spawn } from "node:child_process"
 import { chromium } from "@playwright/test"
 
 const root = path.resolve(import.meta.dirname, "..")
-const outDir = path.join(root, "docs", "screenshots")
+const outDir = process.env.FIELDWORK_SCREENSHOTS ?? path.join(root, "docs", "screenshots")
 fs.mkdirSync(outDir, { recursive: true })
 
 const PORT = 4183
@@ -65,6 +65,25 @@ async function main() {
         url: "/investigation/main-orchestrated?node=obs-t5-canary",
         viewport: { width: 1440, height: 900 },
         theme: "dark",
+        beforeShot: async (page) => {
+          await page.getByRole("button", { name: "Fit view", exact: true }).click()
+          await page.locator(".fw-ws-grid").evaluate((grid) => grid.scrollIntoView())
+          await page.getByRole("complementary", { name: "Evidence inspector" }).waitFor()
+        },
+      },
+      {
+        name: "zoomed-evidence-1440-dark.png",
+        url: "/investigation/main-orchestrated?node=obs-t5-canary",
+        viewport: { width: 1440, height: 900 },
+        theme: "dark",
+        beforeShot: async (page) => {
+          await page.getByRole("button", { name: "Zoom to selection" }).click()
+          await page.waitForFunction(() => {
+            const node = document.querySelector('[data-node-id="obs-t5-canary"]')
+            return (node?.getBoundingClientRect().width ?? 0) > 160
+          })
+          await page.locator(".fw-ws-grid").evaluate((grid) => grid.scrollIntoView())
+        },
       },
       {
         name: "workspace-1024-light.png",
@@ -74,15 +93,43 @@ async function main() {
       },
       {
         name: "challenge-1440-light.png",
-        url: "/investigation/main-orchestrated?view=challenge&cf=ex=deployments_flags;dd=0",
+        url: "/investigation/main-orchestrated",
         viewport: { width: 1440, height: 900 },
         theme: "light",
+        beforeShot: async (page) => {
+          await page.getByRole("button", { name: "Remove rollout evidence" }).click()
+          await page.getByRole("heading", { name: "Hold for more evidence" }).waitFor()
+        },
+      },
+      {
+        name: "evidence-path-1440-light.png",
+        url: "/investigation/main-orchestrated",
+        viewport: { width: 1440, height: 900 },
+        theme: "light",
+        beforeShot: async (page) => {
+          await page.getByRole("button", { name: /The rollout/ }).click()
+          await page.getByText(/95% interval/).first().waitFor()
+        },
+      },
+      {
+        name: "evidence-path-390-dark.png",
+        url: "/investigation/main-orchestrated",
+        viewport: { width: 390, height: 844 },
+        theme: "dark",
+        beforeShot: async (page) => {
+          await page.getByRole("button", { name: /The control/ }).click()
+          await page.getByRole("region", { name: "Why not roll back everything?" }).evaluate((section) => section.scrollIntoView())
+        },
       },
       {
         name: "evaluations-1440-light.png",
         url: "/evaluations",
         viewport: { width: 1440, height: 900 },
         theme: "light",
+        beforeShot: async (page) => {
+          await page.getByRole("button", { name: "Reverse the direction" }).click()
+          await page.getByText("Not supported by this observation.").waitFor()
+        },
       },
       {
         name: "mobile-390-light.png",
@@ -105,7 +152,7 @@ async function main() {
         localStorage.setItem("fieldwork-theme", t)
       }, cap.theme)
       await page.goto(`${BASE}${cap.url}`, { waitUntil: "networkidle" })
-      await page.waitForTimeout(450)
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
       if (cap.beforeShot) await cap.beforeShot(page)
       const dest = path.join(outDir, cap.name)
       await page.screenshot({ path: dest, fullPage: cap.name.startsWith("landing") || cap.name.startsWith("evaluations") })

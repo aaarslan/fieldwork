@@ -210,7 +210,9 @@ export function evaluateCategoryRule(
       }
     }
     const { mixExplainedPp, residualPp, rawDiffPp } = t3Mix.mixAdjusted
-    if (Math.abs(mixExplainedPp) >= 2.0 && Math.abs(residualPp) < 2.5) {
+    const releaseVerdict = evaluateCategoryRule("release_regression", observations, pack, excludedSources)
+    const hasSupportedReleaseEffect = releaseVerdict.status === "supported"
+    if (Math.abs(mixExplainedPp) >= 2.0 && Math.abs(residualPp) < 2.5 && !hasSupportedReleaseEffect) {
       return {
         status: "supported",
         isQuasiExperimental: false,
@@ -220,16 +222,16 @@ export function evaluateCategoryRule(
         reason: `Supported: paid_social channel shift explains ${mixExplainedPp.toFixed(1)} pp of ${rawDiffPp.toFixed(1)} pp raw change, leaving ${residualPp.toFixed(1)} pp residual.`,
       }
     }
-    if (Math.abs(mixExplainedPp) >= 2.0 && Math.abs(residualPp) >= 2.5) {
+    if (Math.abs(mixExplainedPp) >= 2.0) {
       return {
         status: "partially_supported",
         isQuasiExperimental: false,
         supportingObsIds: [t3Mix.id],
-        contradictingObsIds: observations
-          .filter((o) => o.testId === "T4" || o.testId === "T5")
-          .map((o) => o.id),
+        contradictingObsIds: hasSupportedReleaseEffect ? releaseVerdict.supportingObsIds : [],
         missingObsIds: [],
-        reason: `Partially supported: channel mix explains ${mixExplainedPp.toFixed(1)} pp of the ${rawDiffPp.toFixed(1)} pp aggregate drop, but ${residualPp.toFixed(1)} pp remains within channel x plan segments.`,
+        reason: `Partially supported: channel mix explains ${mixExplainedPp.toFixed(1)} pp of the ${rawDiffPp.toFixed(1)} pp aggregate drop, leaving ${residualPp.toFixed(1)} pp within channel × plan segments.${
+          hasSupportedReleaseEffect ? " The Entra rollout comparison also supports a cohort-specific release effect." : ""
+        }`,
       }
     }
     return {

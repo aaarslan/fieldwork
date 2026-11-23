@@ -286,6 +286,20 @@ function GraphCanvasInner({
           >
             Fit view
           </button>
+          {selectedNodeId && visibleNodeIdSet.has(selectedNodeId) && (
+            <button
+              type="button"
+              className="fw-btn fw-btn-secondary fw-btn-sm"
+              onClick={() => void fitView({
+                nodes: [{ id: selectedNodeId }],
+                padding: 0.24,
+                maxZoom: 1.1,
+                duration: reducedMotion ? 0 : 200,
+              })}
+            >
+              Zoom to selection
+            </button>
+          )}
           {selectedNodeId && (
             <button
               type="button"
@@ -321,7 +335,7 @@ function GraphCanvasInner({
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={22} size={1} color="var(--rule)" />
-          <Controls showInteractive={false} />
+          <Controls showInteractive={false} showFitView={false} />
           <MiniMap
             pannable
             zoomable

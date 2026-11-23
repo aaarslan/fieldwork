@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import type { EvalReport } from "@/domain/schemas"
+import { VerifierLab } from "@/ui/components/VerifierLab"
 import { loadEvalReport } from "@/ui/lib/data-loader"
 
 export function EvaluationsPage() {
@@ -33,13 +34,11 @@ export function EvaluationsPage() {
       rows.length > 0
         ? Math.round(rows.reduce((a, r) => a + r.durationMs, 0) / rows.length)
         : 0
-    const avgTokens =
-      rows.length > 0
-        ? Math.round(
-            rows.reduce((a, r) => a + r.usage.totalTokens, 0) / rows.length
-          )
-        : 0
-    return { passed, total: rows.length, passedChecks, totalChecks, avgMs, avgTokens }
+    const measured = rows.filter((r) => r.status === "completed" && r.usage.totalTokens > 0)
+    const avgTokens = measured.length
+      ? Math.round(measured.reduce((sum, r) => sum + r.usage.totalTokens, 0) / measured.length)
+      : null
+    return { passed, total: rows.length, passedChecks, totalChecks, avgMs, avgTokens, measured: measured.length }
   }
 
   const orchStats = summarize(orchestrated)
@@ -56,6 +55,8 @@ export function EvaluationsPage() {
         checks. Small-sample fixture results are reported directly without extrapolating
         general model accuracy.
       </p>
+
+      <VerifierLab />
 
       {loading && (
         <div className="fw-card" aria-busy="true">
@@ -84,8 +85,8 @@ export function EvaluationsPage() {
               </h2>
               <p className="mono" style={{ margin: 0, fontSize: "0.82rem", color: "var(--fg-2)" }}>
                 Checks: {orchStats.passedChecks}/{orchStats.totalChecks} · Avg latency:{" "}
-                {(orchStats.avgMs / 1000).toFixed(1)}s · Avg tokens:{" "}
-                {orchStats.avgTokens.toLocaleString()}
+                {(orchStats.avgMs / 1000).toFixed(1)}s · Avg tokens (completed only):{" "}
+                {orchStats.avgTokens?.toLocaleString() ?? "Not recorded"} (n={orchStats.measured})
               </p>
             </div>
             <div className="fw-card">
@@ -95,8 +96,8 @@ export function EvaluationsPage() {
               </h2>
               <p className="mono" style={{ margin: 0, fontSize: "0.82rem", color: "var(--fg-2)" }}>
                 Checks: {baseStats.passedChecks}/{baseStats.totalChecks} · Avg latency:{" "}
-                {(baseStats.avgMs / 1000).toFixed(1)}s · Avg tokens:{" "}
-                {baseStats.avgTokens.toLocaleString()}
+                {(baseStats.avgMs / 1000).toFixed(1)}s · Avg tokens (completed only):{" "}
+                {baseStats.avgTokens?.toLocaleString() ?? "Not recorded"} (n={baseStats.measured})
               </p>
             </div>
             <div className="fw-card">
@@ -109,6 +110,18 @@ export function EvaluationsPage() {
               </p>
             </div>
           </div>
+
+          <section className="fw-card-flat" style={{ marginBottom: 24 }}>
+            <p className="fw-eyebrow">How to read the result</p>
+            <h2 className="fw-h2">The difference was finishing the investigation</h2>
+            <p>Three baseline runs exhausted the normal tool budget before synthesis. That accounts for the three-run gap in overall passes. The orchestrated workflow took longer on average. Neither result establishes a general accuracy or cost advantage.</p>
+            <p>Aborted runs reported no token totals. They are not zero-cost runs and are excluded from token averages.</p>
+            <details id="duplicates">
+              <summary>Inspect the shared failure: the aggregate hid the affected cohort</summary>
+              <p>In the duplicates fixture, channel and plan adjustment left a −2.0 percentage-point overall residual, below the old 2.5-point cutoff. But 32.4% of Entra accounts exposed to the rollout completed onboarding versus 70.7% of unexposed accounts: a −38.3-point difference (95% interval: −55.6 to −16.1).</p>
+              <p>The earlier rule treated the mix shift as sufficient in all four runs. The current rule checks for a supported cohort-specific release effect before granting full support to the mix explanation. The table below preserves the original runs and grades, not a rerun under the new rule.</p>
+            </details>
+          </section>
 
           {failedRuns.length > 0 && (
             <section className="fw-card-flat" style={{ marginBottom: 24 }}>
@@ -172,7 +185,7 @@ export function EvaluationsPage() {
                           {pCount}/{r.checks.length}
                         </td>
                         <td className="mono">{r.toolCalls}</td>
-                        <td className="mono">{r.usage.totalTokens.toLocaleString()}</td>
+                        <td className="mono">{r.usage.totalTokens > 0 ? r.usage.totalTokens.toLocaleString() : "Not recorded"}</td>
                         <td className="mono">{(r.durationMs / 1000).toFixed(1)}s</td>
                       </tr>
                     )

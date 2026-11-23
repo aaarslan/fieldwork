@@ -90,29 +90,30 @@ export function NarrativeView({
 
       <section className="fw-card-flat">
         <p className="fw-eyebrow">3 · Who Was Affected</p>
-        {t4Comp && t5Comp ? (
-          <p style={{ margin: 0 }}>
-            The within-segment decline concentrates in Microsoft Entra SSO accounts:{" "}
+        {t4Comp && (
+          <p style={{ margin: "0 0 8px" }}>
+            Completion for Microsoft Entra SSO accounts shifted from{" "}
             <strong className="mono">
-              {(t4Comp.rateA * 100).toFixed(1)}% → {(t4Comp.rateB * 100).toFixed(1)}% ({t4Comp.diffPp.toFixed(1)} pp)
-            </strong>
-            . During the Sep 15–21 50% canary rollout of <code>auth.sso_redirect_v2</code>, concurrent exposed Entra accounts completed at{" "}
+              {(t4Comp.rateA * 100).toFixed(1)}% to {(t4Comp.rateB * 100).toFixed(1)}% ({t4Comp.diffPp.toFixed(1)} pp)
+            </strong>{" "}
+            between the selected pre- and post-release windows.
+          </p>
+        )}
+        {t5Comp ? (
+          <p style={{ margin: 0 }}>
+            During the 50% rollout, exposed Entra accounts completed at{" "}
             <strong className="mono">
               {(t5Comp.rateB * 100).toFixed(1)}% ({t5Comp.numeratorB}/{t5Comp.denominatorB})
             </strong>{" "}
-            versus unexposed Entra accounts at{" "}
+            versus{" "}
             <strong className="mono">
               {(t5Comp.rateA * 100).toFixed(1)}% ({t5Comp.numeratorA}/{t5Comp.denominatorA})
             </strong>{" "}
-            (<strong className="mono">{t5Comp.diffPp.toFixed(1)} pp</strong>, 95% CI{" "}
-            <span className="mono">
-              [{t5Comp.newcombe95[0].toFixed(1)}, {t5Comp.newcombe95[1].toFixed(1)}] pp
-            </span>
-            ).
+            among unexposed accounts (95% interval: {t5Comp.newcombe95[0].toFixed(1)} to {t5Comp.newcombe95[1].toFixed(1)} pp).
           </p>
         ) : (
           <p className="fw-callout fw-callout-warn">
-            Quasi-experimental flag attribution (T5) is unavailable under current source exclusions; segment attribution cannot be verified causally.
+            The rollout comparison is unavailable. A before-and-after decline does not establish release exposure.
           </p>
         )}
       </section>
@@ -165,7 +166,7 @@ export function NarrativeView({
 
       {primaryRec && (
         <section className="fw-card-flat">
-          <p className="fw-eyebrow">6 · Recommendation & Decision Needed</p>
+          <p className="fw-eyebrow">{primaryRec.strength === "withhold" ? "6 · Withheld proposal" : "6 · Recommendation & Decision Needed"}</p>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 8 }}>
             <h3 className="fw-h3" style={{ margin: 0 }}>
               {primaryRec.title}
@@ -182,11 +183,13 @@ export function NarrativeView({
           </ul>
           {primaryDec && (
             <div className="fw-callout fw-callout-warn">
-              <strong>Human operator gate:</strong> {primaryDec.prompt}
+              <strong>{primaryRec.strength === "withhold" ? "Approval unavailable:" : "Human operator gate:"}</strong>{" "}
+              {primaryRec.strength === "withhold" ? "The proposal does not have sufficient evidence." : primaryDec.prompt}
               <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                 <button
                   type="button"
                   className="fw-btn fw-btn-primary fw-btn-sm"
+                  disabled={primaryRec.strength === "withhold"}
                   onClick={() => onRecordDecision(primaryDec.id, "approved", "Approved via narrative review.")}
                 >
                   {primaryDec.actionLabel}
