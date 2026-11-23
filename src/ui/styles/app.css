@@ -767,6 +767,41 @@
   font-size: 0.88rem;
 }
 
+select.fw-select {
+  appearance: none;
+  max-width: 100%;
+  padding-inline-end: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%231c1613' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 12px 12px;
+  text-overflow: ellipsis;
+}
+
+.dark select.fw-select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='m2 4 4 4 4-4' fill='none' stroke='%23f4e9d8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+select.fw-select:dir(rtl) {
+  background-position: left 12px center;
+}
+
+select.fw-select--compact {
+  width: auto;
+  padding-block: 4px;
+  padding-inline-start: 8px;
+  font-size: 0.78rem;
+}
+
+@media (forced-colors: active) {
+  select.fw-select,
+  .dark select.fw-select {
+    appearance: auto;
+    padding-inline-end: 10px;
+    background-image: none;
+  }
+}
+
 .fw-toggle-row {
   display: flex;
   align-items: flex-start;
