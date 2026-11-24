@@ -49,3 +49,7 @@ pnpm dev            # start Vite frontend (public replay works with zero API key
 ## Scope & Limits
 
 All data represents fictional company **Kestrel**. Recorded runs and evaluations document observed behavior on these fixtures (`28` live eval runs + `2` recorded `main` runs) and do not claim production adoption or generalized model accuracy.
+
+### Offline verification follow-up (November 24, 2026)
+
+The original November 22 live evaluation is preserved. A separate replay of four archived duplicates runs improved deterministic checks from 31/36 to 35/36 with zero new inference calls; baseline R1's numeric grounding failure remains. See the [evaluation methodology](docs/EVALUATION.md#offline-verifier-regrade-2026-11-24-separate-from-tier-2) and [reproduction guide](data/evals/offline/duplicates-20261122-v1/README.md). The observed replay ran in V8; the native repository replay remains to be executed.
