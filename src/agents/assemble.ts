@@ -103,7 +103,7 @@ export function assembleInvestigationRecord(
     category: c.hypothesisCategory,
     text: c.text,
     isQuasiExperimental: c.isQuasiExperimental,
-    evidenceIds: c.evidenceIds.filter((id) => existingObsIds.has(id)),
+    evidenceIds: c.evidenceIds,
     introducedAtSeq: seqNow,
   }))
 
@@ -154,6 +154,20 @@ export function assembleInvestigationRecord(
       })),
     },
   })
+
+  if (opts.runStatus === "completed") {
+    opts.trace.emit({
+      kind: "run_completed",
+      agent: opts.system === "baseline" ? "baseline_investigator" : "orchestrator",
+      model: opts.defaultModel,
+      payload: {
+        status: opts.runStatus,
+        claims: verified.claims.length,
+        observations: opts.state.observations.length,
+      },
+      usage: opts.totalUsage,
+    })
+  }
 
   // Ensure every claim category has a visible hypothesis node for comparison
   const hypotheses = [...opts.state.hypotheses]

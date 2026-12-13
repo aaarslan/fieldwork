@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest"
 import fs from "node:fs"
 import path from "node:path"
 import { generatePackAndTruth } from "@/data/generator"
+import { runNamedTest } from "@/analysis/tests"
+import { assembleInvestigationRecord } from "@/agents/assemble"
 import { runDeterministicFixture } from "@/agents/fixture"
+import { createInvestigationRunState } from "@/agents/tools"
+import { TraceCollector } from "@/agents/trace"
 import { SKILLS } from "@/agents/context"
 import { buildInvestigationGraph } from "@/graph/build"
 import { computeDeterministicLayout } from "@/graph/layout"
@@ -23,6 +27,7 @@ describe("OpenAI Agents SDK deterministic fixture, budget, cancellation, and gra
     const record = await runDeterministicFixture(pack)
     expect(record.trace.status).toBe("completed")
     expect(record.trace.executionMode).toBe("deterministic-fixture")
+    expect(record.trace.events.at(-1)?.kind).toBe("run_completed")
     expect(record.observations.length).toBeGreaterThanOrEqual(15)
     expect(record.hypotheses.length).toBe(4)
 
@@ -73,5 +78,75 @@ describe("OpenAI Agents SDK deterministic fixture, budget, cancellation, and gra
     expect(record.trace.status).toBe("cancelled")
     expect(record.trace.events.some((e) => e.kind === "run_cancelled")).toBe(true)
     expect(record.recommendations[0]?.strength).toBe("withhold")
+  })
+
+  it("preserves raw evidenceIds into verification so partial hallucinated citations fail has-evidence-ids", () => {
+    const state = createInvestigationRunState(pack)
+    state.observations.push(
+      ...runNamedTest(pack, "T4").observations,
+      ...runNamedTest(pack, "T5").observations,
+      ...runNamedTest(pack, "T10").observations
+    )
+    const t5 = state.observations.find((o) => o.id === "obs-t5-canary")!
+    const trace = new TraceCollector("test-hallucinated-obs")
+
+    const record = assembleInvestigationRecord({
+      runId: "test-hallucinated-obs",
+      request: {
+        question: "Why did onboarding drop?",
+        variant: "main",
+        system: "orchestrated",
+        asOf: pack.asOf,
+      },
+      system: "orchestrated",
+      executionMode: "deterministic-fixture",
+      defaultModel: "scripted-model",
+      reasoningEffort: "medium",
+      roleModels: {},
+      state,
+      trace,
+      synthesis: {
+        executiveSummary: "Synthetic test summary for hallucinated observation citation check.",
+        claims: [
+          {
+            id: "claim-release",
+            hypothesisCategory: "release_regression",
+            hypothesisId: null,
+            text: `Entra dropped ${t5.comparison!.diffPp.toFixed(1)} pp during 50% rollout.`,
+            isQuasiExperimental: true,
+            evidenceIds: ["obs-t5-canary", "obs-hallucinated-999"],
+          },
+        ],
+        contradictions: [],
+        recommendations: [
+          {
+            title: "Hold until valid citations",
+            summary: "Requires verified release claim.",
+            requiresClaimIds: ["claim-release"],
+            nextSteps: ["Verify evidence IDs."],
+            unresolvedQuestions: [],
+          },
+        ],
+        decision: {
+          title: "Review citations",
+          prompt: "Verify citations before approving.",
+          actionLabel: "Approve",
+        },
+        unresolvedQuestions: [],
+      },
+      runStatus: "completed",
+      startedAtIso: "2026-10-20T00:00:00Z",
+      completedAtIso: "2026-10-20T00:00:01Z",
+      durationMs: 100,
+      totalToolCalls: 3,
+      totalUsage: { requests: 1, inputTokens: 10, outputTokens: 10, totalTokens: 20 },
+    })
+
+    expect(record.claims[0]?.status).toBe("insufficient_evidence")
+    expect(
+      record.claims[0]?.verifierChecks.find((ch) => ch.rule === "has-evidence-ids")?.passed
+    ).toBe(false)
+    expect(record.recommendations[0]?.strength).toBe("withhold")
+    expect(record.trace.events.at(-1)?.kind).toBe("run_completed")
   })
 })

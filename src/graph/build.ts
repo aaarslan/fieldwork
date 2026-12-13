@@ -57,7 +57,13 @@ function summarizeObservationMetric(
 export function buildInvestigationGraph(
   record: InvestigationRecord,
   excludedSources: ReadonlySet<SourceId> = new Set(),
-  options?: { mode?: "focused" | "full" }
+  options?: {
+    mode?: "focused" | "full"
+    decisionApprovals?: Record<
+      string,
+      { state: "pending" | "approved" | "held"; note: string }
+    >
+  }
 ): GraphModel {
   const mode = options?.mode ?? "full"
   const nodes: GraphNodeData[] = []
@@ -276,17 +282,19 @@ export function buildInvestigationGraph(
 
   // 8. Decisions
   for (const dec of record.decisions) {
+    const approvalState =
+      options?.decisionApprovals?.[dec.id]?.state ?? dec.approvalState
     addNode({
       id: dec.id,
       nodeType: "decision",
       label: dec.title,
       subtitle: dec.prompt,
-      metricBadge: `Human approval · ${dec.approvalState}`,
-      status: dec.approvalState,
+      metricBadge: `Human approval · ${approvalState}`,
+      status: approvalState,
       evidenceKind: "decision",
       introducedAtSeq: dec.introducedAtSeq,
       entityId: dec.id,
-      searchText: `${dec.title} ${dec.prompt} ${dec.approvalState}`.toLowerCase(),
+      searchText: `${dec.title} ${dec.prompt} ${approvalState}`.toLowerCase(),
     })
     addEdge(dec.recommendationId, dec.id, "depends_on", dec.introducedAtSeq, "requires sign-off")
   }

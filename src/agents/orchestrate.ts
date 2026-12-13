@@ -411,7 +411,7 @@ export async function runOrchestratedInvestigation(
   }
 
   const completedAtMs = Date.now()
-  const record = assembleInvestigationRecord({
+  return assembleInvestigationRecord({
     runId: opts.runId,
     request: opts.request,
     system:
@@ -438,20 +438,4 @@ export async function runOrchestratedInvestigation(
     totalToolCalls: budget.toolCalls,
     totalUsage: trace.totalUsage,
   })
-
-  if (runStatus === "completed") {
-    trace.emit({
-      kind: "run_completed",
-      agent: "orchestrator",
-      model: defaultModelLabel,
-      payload: {
-        status: record.trace.status,
-        claims: record.claims.length,
-        observations: record.observations.length,
-      },
-      usage: trace.totalUsage,
-    })
-  }
-
-  return record
 }

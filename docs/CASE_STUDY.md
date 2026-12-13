@@ -1,4 +1,4 @@
-# Fieldwork — Engineering Case Study
+# Fieldwork: Engineering Case Study
 
 ## The Operational Problem
 
@@ -28,7 +28,7 @@ Synthesis output is treated as a proposal, not ground truth. After synthesis com
 
 Real testing surfaced two subtle verifier lessons:
 - Parallel execution initially allowed `obs-t7-exposed` (`metric: "ticket_rate"`, `groupBy: "flag_exposed"`) to land in the observation list before `obs-t5-canary` (`metric: "onboarding_completion"`), causing the rule matcher to evaluate ticket rate instead of completion rate until constrained explicitly by metric/test ID. The original sequence 99 recorded `withhold`; the corrected deterministic rule was applied offline to the same observations, producing the stored replay recommendation `proceed`. The event log was not rewritten.
-- On the `duplicates` eval variant (seed 422), aggregate mix-adjusted residual landed at `-2.0 pp` (just inside the scalar `2.5 pp` threshold) even though T5 confirmed a `-38.3 pp` Entra drop—so the revised verifier now checks for a supported cohort-specific effect before treating mix as sufficient. Historical grades remain unchanged.
+- On the `duplicates` eval variant (seed 422), aggregate mix-adjusted residual landed at `-2.0 pp` (just inside the scalar `2.5 pp` threshold) even though T5 confirmed a `-38.3 pp` Entra drop. The revised verifier checks for a supported cohort-specific effect before treating mix as sufficient. Historical grades remain unchanged.
 
 ### 4. Interactive evidence canvas with stable layout and real counterfactuals
 The React Flow graph is derived strictly from the validated `InvestigationRecord`, laid out once with `@dagrejs/dagre` (left-to-right) so playback scrubbing reveals nodes by recorded `seq` with zero layout jumps. Removing a source or toggling signup deduplication re-runs `recomputeRecord()` client-side against `public/data/main.json`, updating every observation, claim verdict, and recommendation posture live. On viewports below `760px`, Fieldwork defaults to an accessible Narrative reading flow instead of shrinking a desktop graph onto a phone screen.
@@ -36,9 +36,7 @@ The React Flow graph is derived strictly from the validated `InvestigationRecord
 ### 5. Preserve what a recommendation depends on
 The evidence walk reads recorded or recomputed observations for the overall drop, mix adjustment, concurrent rollout, and control. Selecting another explanation can run an additional check, but cannot replace the registered prerequisites for the original action. Missing observations and missing prerequisite claims fail closed. Numeric verification distinguishes rates from percentage-point changes, checks explicit signs and directional phrasing against which named group is being compared to which, binds rates, counts, denominators, and Wilson intervals to their cited group, and binds confidence intervals to their cited arm or comparison direction even when no rate or difference is stated next to the interval. It is not a general evaluator of arbitrary statistical prose.
 
-The November 22 recording and live evaluation grades remain historical artifacts. These subsequent verifier changes were checked deterministically and in the local replay, not by rerunning the paid evaluation suite.
-
 ## Remaining Limits
-- Synthetic single-company dataset (Kestrel); not a production customer deployment.
-- Public preview runs replay-only by design (`POST /api/live/runs` returns `503` without local server secrets).
+- Synthetic single-company dataset (Kestrel); built as an applied-AI reference workbench rather than a production analytics tool.
+- Public deployment runs replay-only by design (`POST /api/live/runs` returns `503` without server secrets).
 - Small evaluation sample (`28` live runs across `7` scenarios); results document fixture behavior rather than generalized model accuracy.

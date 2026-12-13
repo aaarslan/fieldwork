@@ -6,6 +6,11 @@ import type { createInvestigationTools } from "./tools"
 export const DEFAULT_MODEL = "gpt-6.2-sol"
 export const DEFAULT_REASONING_EFFORT = "medium" as const
 
+export function resolveConfiguredModel(envModel?: string): string {
+  const trimmed = envModel?.trim()
+  return trimmed && trimmed.length > 0 ? trimmed : DEFAULT_MODEL
+}
+
 export const CoordinatorPlanSchema = z
   .object({
     metric: z.literal("onboarding_completion"),

@@ -365,7 +365,7 @@ export function EvidenceInspector({
       {testExec && (
         <>
           <div className="fw-callout">
-            <strong className="mono">{testExec.testId}</strong> — {testExec.description}
+            <strong className="mono">{testExec.testId}</strong>: {testExec.description}
           </div>
           <p style={{ margin: 0, fontSize: "0.86rem" }}>{testExec.outcomeSummary}</p>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
@@ -496,7 +496,7 @@ export function EvidenceInspector({
               <strong>Local decision recorded:</strong>{" "}
               {decisionApprovals[decision.id]!.state}
               {decisionApprovals[decision.id]!.note
-                ? ` — "${decisionApprovals[decision.id]!.note}"`
+                ? ` (${decisionApprovals[decision.id]!.note})`
                 : ""}
             </div>
           )}

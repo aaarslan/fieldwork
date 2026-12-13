@@ -178,7 +178,7 @@ export async function runBaselineInvestigation(
   }
 
   const completedAtMs = Date.now()
-  const record = assembleInvestigationRecord({
+  return assembleInvestigationRecord({
     runId: opts.runId,
     request: opts.request,
     system: "baseline",
@@ -196,20 +196,4 @@ export async function runBaselineInvestigation(
     totalToolCalls: budget.toolCalls,
     totalUsage: trace.totalUsage,
   })
-
-  if (runStatus === "completed") {
-    trace.emit({
-      kind: "run_completed",
-      agent: "baseline_investigator",
-      model: defaultModelLabel,
-      payload: {
-        status: record.trace.status,
-        claims: record.claims.length,
-        observations: record.observations.length,
-      },
-      usage: trace.totalUsage,
-    })
-  }
-
-  return record
 }

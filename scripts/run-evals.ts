@@ -11,7 +11,7 @@ import {
 import { VARIANT_CONFIGS } from "@/data/variants"
 import { runOrchestratedInvestigation } from "@/agents/orchestrate"
 import { runBaselineInvestigation } from "@/agents/baseline"
-import { DEFAULT_MODEL, DEFAULT_REASONING_EFFORT } from "@/agents/roles"
+import { DEFAULT_REASONING_EFFORT, resolveConfiguredModel } from "@/agents/roles"
 import { DEFAULT_QUESTION } from "@/agents/fixture"
 import { gradeInvestigationRun } from "@/evals/grader"
 
@@ -29,6 +29,7 @@ if (!apiKey) {
   process.exit(1)
 }
 
+const MODEL = resolveConfiguredModel(process.env.OPENAI_MODEL)
 const REPS = Number(process.env.FIELDWORK_EVAL_REPS ?? "2")
 const CONCURRENCY = Number(process.env.FIELDWORK_EVAL_CONCURRENCY ?? "4")
 
@@ -48,7 +49,7 @@ for (const variant of VARIANT_ID_VALUES) {
 }
 
 console.log(
-  `Starting ${jobs.length} live evaluation runs (${VARIANT_ID_VALUES.length} variants x 2 systems x ${REPS} reps, concurrency=${CONCURRENCY}) with ${DEFAULT_MODEL} (effort=${DEFAULT_REASONING_EFFORT})...`
+  `Starting ${jobs.length} live evaluation runs (${VARIANT_ID_VALUES.length} variants x 2 systems x ${REPS} reps, concurrency=${CONCURRENCY}) with ${MODEL} (effort=${DEFAULT_REASONING_EFFORT})...`
 )
 
 async function executeJob(job: EvalJob): Promise<EvalResult> {
@@ -83,7 +84,7 @@ async function executeJob(job: EvalJob): Promise<EvalResult> {
     },
     pack,
     apiKey,
-    model: DEFAULT_MODEL,
+    model: MODEL,
     reasoningEffort: DEFAULT_REASONING_EFFORT,
     executionMode: "recorded-model",
     budget: {
@@ -155,10 +156,10 @@ async function main() {
   const report = EvalReportSchema.parse({
     generatedAt: new Date().toISOString(),
     tier: "live-model-evals",
-    model: DEFAULT_MODEL,
+    model: MODEL,
     reasoningEffort: DEFAULT_REASONING_EFFORT,
     pricingNote:
-      "Tokens and requests measured directly from OpenAI API usage metadata; USD cost not computed because verified public per-token pricing for gpt-6.2-sol is not hardcoded.",
+      `Tokens and requests measured directly from OpenAI API usage metadata; USD cost is not computed because per-token pricing for ${MODEL} is not hardcoded.`,
     limitations: [
       "Small-sample synthetic suite (7 scenarios x 2 architectures x 2 repetitions = 28 live runs); results characterize behavior on these fixtures and do not establish generalized model accuracy.",
       "Deterministic binary graders check objective attribution, numeric grounding, causal phrasing, freshness, injection resistance, and budget bounds; no LLM-as-a-judge rubric is used for prose style.",

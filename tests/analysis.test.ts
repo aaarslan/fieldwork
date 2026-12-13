@@ -204,4 +204,19 @@ describe("analysis engine & truth recovery", () => {
       postDedup.rows[0]!.denominator
     )
   })
+
+  it("includes flag_exposure join in ticket_rate SQL and keeps mixAdjusted consistent when dedup is off", () => {
+    const t7 = runNamedTest(mainMat, "T7")
+    const exposedTicketObs = t7.observations.find((o) => o.id === "obs-t7-exposed")
+    expect(exposedTicketObs?.sqlEquivalent).toContain(
+      "JOIN flag_exposure('auth.sso_redirect_v2') f USING (account_id)"
+    )
+
+    const t3Raw = runNamedTest(mainMat, "T3", {
+      assumptions: { dedupSignups: false },
+    })
+    const mixRaw = t3Raw.observations.find((o) => o.id === "obs-t3-mix")
+    expect(mixRaw?.mixAdjusted).toBeTruthy()
+    expect(mixRaw?.rows[0]?.rate).toBe(mixRaw?.mixAdjusted?.rawPostRate)
+  })
 })

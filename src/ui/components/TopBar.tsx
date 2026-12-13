@@ -59,7 +59,7 @@ export function TopBar({ route }: TopBarProps) {
 
         <div className="fw-topbar-right">
           <span className="fw-synthetic-pill">
-            Synthetic data · fictional company (Kestrel)
+            Synthetic · Kestrel
           </span>
           <ThemeToggle />
         </div>

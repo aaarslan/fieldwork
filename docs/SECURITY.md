@@ -4,7 +4,7 @@ Fieldwork enforces hard boundaries between public exploration, model reasoning, 
 
 ## 1. Secret Isolation & Browser Bundle Hygiene
 
-- `OPENAI_API_KEY` and `FIELDWORK_OPERATOR_TOKEN_SHA256` exist **only** in server/worker runtime environments (`.dev.vars` locally; omitted entirely on public preview deployments).
+- `OPENAI_API_KEY` and `FIELDWORK_OPERATOR_TOKEN_SHA256` exist **only** in server/worker runtime environments (`.dev.vars` locally; omitted entirely on public deployments). An optional `OPENAI_MODEL` environment variable overrides the default model for live runs.
 - `tsconfig.app.json` excludes `src/agents` and `worker` from browser compilation.
 - `tests/worker.test.ts` scans built browser bundles under `dist/assets/` to assert zero occurrences of `@openai/agents`, `setDefaultOpenAIKey`, or `sk-*` key patterns.
 - `setTracingDisabled(true)` is set unconditionally in orchestration and baseline runners so prompts, operator inputs, and synthetic records are not transmitted to external tracing backends.
@@ -13,11 +13,11 @@ Fieldwork enforces hard boundaries between public exploration, model reasoning, 
 
 - **Public mode (`/`, `/investigation/:runId`, `/evaluations`, `/how-it-works`):** zero credentials required, zero live model calls, zero inference spend. All counterfactual recalculations run deterministically in the browser against `public/data/main.json`.
 - **Protected live mode (`POST /api/live/runs`):**
-  - Returns `503 live_not_configured` whenever either `OPENAI_API_KEY` or `FIELDWORK_OPERATOR_TOKEN_SHA256` is absent (the preview deployment intentionally omits both).
+  - Returns `503 live_not_configured` whenever either `OPENAI_API_KEY` or `FIELDWORK_OPERATOR_TOKEN_SHA256` is absent (the public deployment intentionally omits both).
   - Requires `Authorization: Bearer <token>` verified via constant-time SHA-256 hex comparison (`constantTimeEqualHex`).
-  - Protected by Cloudflare Workers Rate Limiting (`LIVE_RATE_LIMITER`: 5 requests per 60 seconds per client IP).
+  - Protected by Cloudflare Workers Rate Limiting (`LIVE_RATE_LIMITER`: 5 requests per 60 seconds per client IP), failing closed with `503` if the edge binding errors in production.
   - Strictly validates request payloads via Zod (`variant: "main"`, `question: 5..500 chars`, `system: "orchestrated" | "baseline"`).
-  - Enforces bounded tool calls (`maxToolCalls: 40`), per-agent turn caps, wall-clock timeout (`150s`), and client disconnect cancellation (`request.signal` -> `AbortSignal` -> `run_cancelled`).
+  - Enforces bounded tool calls (`maxToolCalls: 40`), per-agent turn caps, wall-clock timeout (`150s`), and client disconnect cancellation (`request.signal` and `ReadableStream.cancel()` -> `AbortController` -> `run_cancelled`).
   - Returns sanitized generic errors to clients and strips key/token patterns in `src/agents/trace.ts`.
 
 ## 3. Read-Only Tools & Human Approval Gate

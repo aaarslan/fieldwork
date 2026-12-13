@@ -32,25 +32,24 @@ export const AVAILABLE_RUN_IDS = [
 ] as const
 
 export function loadRecordedRun(runId: string): Promise<InvestigationRecord> {
-  const safeId = /^[a-z0-9-]+$/i.test(runId) ? runId : "main-orchestrated"
-  let promise = runCache.get(safeId)
+  if (!/^[a-z0-9-]+$/i.test(runId)) {
+    return Promise.reject(new Error(`Invalid recorded run identifier "${runId}".`))
+  }
+  let promise = runCache.get(runId)
   if (!promise) {
-    promise = fetch(`/data/runs/${safeId}.json`)
-      .then(async (res) => {
-        if (!res.ok && safeId !== "fixture-main") {
-          const fallback = await fetch("/data/runs/fixture-main.json")
-          if (!fallback.ok) {
-            throw new Error(`Recorded run "${safeId}" unavailable (${res.status})`)
-          }
-          return fallback.json()
-        }
+    promise = fetch(`/data/runs/${runId}.json`)
+      .then((res) => {
         if (!res.ok) {
-          throw new Error(`Recorded run "${safeId}" unavailable (${res.status})`)
+          throw new Error(`Recorded run "${runId}" was not found (HTTP ${res.status}).`)
         }
         return res.json()
       })
       .then((json) => InvestigationRecordSchema.parse(json))
-    runCache.set(safeId, promise)
+      .catch((err) => {
+        runCache.delete(runId)
+        throw err
+      })
+    runCache.set(runId, promise)
   }
   return promise
 }
@@ -59,11 +58,17 @@ export function loadEvalReport(): Promise<EvalReport | null> {
   if (!evalCache) {
     evalCache = fetch("/data/evals.json")
       .then((res) => {
-        if (!res.ok) return null
+        if (res.status === 404) return null
+        if (!res.ok) {
+          throw new Error(`Failed to load evaluation report (HTTP ${res.status}).`)
+        }
         return res.json()
       })
       .then((json) => (json ? EvalReportSchema.parse(json) : null))
-      .catch(() => null)
+      .catch((err) => {
+        evalCache = null
+        throw err
+      })
   }
   return evalCache
 }

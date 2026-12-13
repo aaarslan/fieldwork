@@ -3,6 +3,7 @@ import path from "node:path"
 import { CompactPackSchema, type InvestigationRecord } from "@/domain/schemas"
 import { runOrchestratedInvestigation } from "@/agents/orchestrate"
 import { runBaselineInvestigation } from "@/agents/baseline"
+import { resolveConfiguredModel } from "@/agents/roles"
 import { DEFAULT_QUESTION, runDeterministicFixture } from "@/agents/fixture"
 
 const root = path.resolve(import.meta.dirname, "..")
@@ -36,13 +37,15 @@ async function main() {
     saveRun("fixture-main.json", fixture)
   }
 
+  const model = resolveConfiguredModel(process.env.OPENAI_MODEL)
+
   if (mode === "orchestrated" || mode === "live" || mode === "all") {
     const apiKey = process.env.OPENAI_API_KEY?.trim()
     if (!apiKey) {
       throw new Error("OPENAI_API_KEY is required to record live model runs.")
     }
 
-    console.log("Recording orchestrated live run with gpt-6.2-sol...")
+    console.log(`Recording orchestrated live run with ${model}...`)
     const orch = await runOrchestratedInvestigation({
       runId: "main-orchestrated",
       request: {
@@ -53,6 +56,7 @@ async function main() {
       },
       pack,
       apiKey,
+      model,
       executionMode: "recorded-model",
     })
     saveRun("main-orchestrated.json", orch)
@@ -64,7 +68,7 @@ async function main() {
       throw new Error("OPENAI_API_KEY is required to record live model runs.")
     }
 
-    console.log("Recording baseline live run with gpt-6.2-sol...")
+    console.log(`Recording baseline live run with ${model}...`)
     const base = await runBaselineInvestigation({
       runId: "main-baseline",
       request: {
@@ -75,6 +79,7 @@ async function main() {
       },
       pack,
       apiKey,
+      model,
       executionMode: "recorded-model",
     })
     saveRun("main-baseline.json", base)

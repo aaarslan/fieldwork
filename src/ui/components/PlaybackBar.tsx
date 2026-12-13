@@ -49,7 +49,7 @@ export function PlaybackBar({
           className="fw-btn fw-btn-secondary fw-btn-sm"
           onClick={() => onStep(-1)}
           disabled={currentSeq <= 0}
-          aria-label="Step backward one event"
+          aria-label="Prev: step backward one event"
         >
           Prev
         </button>
@@ -58,7 +58,7 @@ export function PlaybackBar({
           className="fw-btn fw-btn-secondary fw-btn-sm"
           onClick={() => onStep(1)}
           disabled={currentSeq >= maxSeq}
-          aria-label="Step forward one event"
+          aria-label="Next: step forward one event"
         >
           Next
         </button>

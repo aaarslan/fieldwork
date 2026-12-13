@@ -129,9 +129,12 @@ export function WorkspacePage({ runId, search }: WorkspacePageProps) {
   const fullGraph = useMemo(
     () =>
       activeRecord
-        ? buildInvestigationGraph(activeRecord, excludedSet, { mode: "full" })
+        ? buildInvestigationGraph(activeRecord, excludedSet, {
+            mode: "full",
+            decisionApprovals,
+          })
         : null,
-    [activeRecord, excludedSet]
+    [activeRecord, excludedSet, decisionApprovals]
   )
 
   const graph = useMemo(
@@ -144,9 +147,10 @@ export function WorkspacePage({ runId, search }: WorkspacePageProps) {
               searchQuery.trim().length > 0
                 ? "full"
                 : "focused",
+            decisionApprovals,
           })
         : null,
-    [activeRecord, excludedSet, graphMode, typeFilter, searchQuery]
+    [activeRecord, excludedSet, graphMode, typeFilter, searchQuery, decisionApprovals]
   )
 
   const maxSeq = useMemo(() => {
@@ -296,14 +300,6 @@ export function WorkspacePage({ runId, search }: WorkspacePageProps) {
               {(activeRecord.trace.durationMs / 1000).toFixed(1)}s
             </span>
           </div>
-          {hasVerifierRevision && (
-            <p className="fw-replay-note">
-              Verdict rechecked offline.{" "}
-              <button type="button" className="fw-proof-link" onClick={() => setActiveTab("trace")}>
-                See what changed
-              </button>
-            </p>
-          )}
         </div>
       </header>
 

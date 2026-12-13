@@ -16,7 +16,7 @@ export function HowItWorksPage() {
             Kestrel (a fictional B2B SaaS company) ships release <code>v4.18.0</code> alongside a
             paid-social campaign, a brief client SDK retry bug, an internal QA testing
             spike, and cosmetic pricing/checklist updates. Aggregate onboarding completion
-            drops sharply. Reading the headline number—or blaming the first correlate—leads
+            drops sharply. Reading the headline number, or blaming the first correlate, leads
             to the wrong operational call.
           </p>
         </section>

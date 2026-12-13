@@ -175,6 +175,9 @@ export function toSqlEquivalent(spec: QuerySpec): string {
     return [
       `SELECT ${groupExpr ? `${groupExpr} AS group_key, ` : ""}COUNT(DISTINCT CASE WHEN is_sso_login_ticket(t) THEN a.account_id END) AS numerator, COUNT(DISTINCT a.account_id) AS denominator`,
       `FROM dedup_account_signups a LEFT JOIN support_tickets t ON t.account_id = a.account_id`,
+      spec.filters.flag_exposed !== null || spec.groupBy === "flag_exposed"
+        ? "JOIN flag_exposure('auth.sso_redirect_v2') f USING (account_id)"
+        : null,
       `WHERE ${where.join(" AND ")}`,
       groupExpr ? `GROUP BY ${groupExpr}` : null,
     ]
@@ -527,16 +530,51 @@ export function executeQuery(
     spec.baselineCohort !== null &&
     spec.metric === "onboarding_completion"
   ) {
-    const preAccounts = selectCohortAccounts(
-      spec.baselineCohort.from,
-      spec.baselineCohort.to
-    )
-    mixAdjusted = computeMixAdjustedComparison(
-      preAccounts,
-      cohortAccounts,
-      (acc) =>
-        withinWindow(acc, "onboarding_completed", spec.assumptions.windowDays)
-    )
+    if (spec.assumptions.dedupSignups) {
+      const preAccounts = selectCohortAccounts(
+        spec.baselineCohort.from,
+        spec.baselineCohort.to
+      )
+      mixAdjusted = computeMixAdjustedComparison(
+        preAccounts,
+        cohortAccounts,
+        (acc) =>
+          withinWindow(acc, "onboarding_completed", spec.assumptions.windowDays)
+      )
+    } else {
+      const collectRawCohort = (from: string, to: string) => {
+        const counts = new Map<string, number>()
+        const accs: MaterializedAccount[] = []
+        for (const evt of mat.events) {
+          if (evt.name !== "signup_completed") continue
+          const acc = mat.accountById.get(evt.account_id)
+          if (!acc) continue
+          if (spec.assumptions.excludeInternal && acc.is_internal) continue
+          const d = evt.ts.slice(0, 10)
+          if (d < from || d > to) continue
+          if (!matchesAccountFilters(acc, spec.filters)) continue
+          const prev = counts.get(acc.account_id) ?? 0
+          if (prev === 0) accs.push(acc)
+          counts.set(acc.account_id, prev + 1)
+        }
+        return { accs, counts }
+      }
+      const preRaw = collectRawCohort(
+        spec.baselineCohort.from,
+        spec.baselineCohort.to
+      )
+      const postRaw = collectRawCohort(spec.cohort.from, spec.cohort.to)
+      mixAdjusted = computeMixAdjustedComparison(
+        preRaw.accs,
+        postRaw.accs,
+        (acc) =>
+          withinWindow(acc, "onboarding_completed", spec.assumptions.windowDays),
+        {
+          preDenomFn: (acc) => preRaw.counts.get(acc.account_id) ?? 1,
+          postDenomFn: (acc) => postRaw.counts.get(acc.account_id) ?? 1,
+        }
+      )
+    }
   }
 
   return {

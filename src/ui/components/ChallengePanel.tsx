@@ -94,11 +94,10 @@ export function ChallengePanel({
   }
   const diffs = Array.from(diffSet)
 
+  const assumptionsChanged = !dedupOn || windowDays !== 14 || weeks !== 4
   const hasChanges =
     excluded.size > 0 ||
-    !dedupOn ||
-    windowDays !== 14 ||
-    weeks !== 4 ||
+    assumptionsChanged ||
     Boolean(primaryHyp)
 
   return (
@@ -254,6 +253,12 @@ export function ChallengePanel({
 
       <div className="fw-card-flat" style={{ marginTop: 14 }}>
         <h3 className="fw-h3">Recomputed claim verdicts</h3>
+        {assumptionsChanged && (
+          <p style={{ margin: "0 0 10px", fontSize: "0.84rem", color: "var(--fg-2)" }}>
+            Recorded claim prose reflects the baseline 14-day / 4-week deduplicated run.
+            Verdicts below are recomputed directly from the updated observations.
+          </p>
+        )}
         <div className="fw-table-wrap">
           <table className="fw-table">
             <thead>
@@ -270,6 +275,16 @@ export function ChallengePanel({
                 const ruleCheck = c.verifierChecks.find(
                   (ch) => ch.rule === "deterministic-category-rule"
                 )
+                const blockingCheck = c.verifierChecks.find(
+                  (ch) =>
+                    !ch.passed &&
+                    (ch.rule === "cited-sources-available" ||
+                      ch.rule === "has-evidence-ids" ||
+                      ch.rule === "numbers-grounded")
+                )
+                const detail = blockingCheck
+                  ? `${blockingCheck.detail} ${ruleCheck?.detail ?? ""}`.trim()
+                  : (ruleCheck?.detail ?? "-")
                 return (
                   <tr key={c.id}>
                     <td className="mono">{c.category.replaceAll("_", " ")}</td>
@@ -283,7 +298,7 @@ export function ChallengePanel({
                         {c.status.replaceAll("_", " ")}
                       </span>
                     </td>
-                    <td style={{ fontSize: "0.8rem" }}>{ruleCheck?.detail ?? "—"}</td>
+                    <td style={{ fontSize: "0.8rem" }}>{detail}</td>
                   </tr>
                 )
               })}

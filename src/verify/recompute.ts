@@ -167,6 +167,11 @@ export function recomputeRecord(
     }
   }
 
+  const assumptionsModified =
+    !mergedAssumptions.dedupSignups ||
+    mergedAssumptions.windowDays !== DEFAULT_ASSUMPTIONS.windowDays ||
+    weeks !== 4
+
   const verified = verifyClaimsDeterministically({
     rawClaims: record.claims.map((c) => ({
       id: c.id,
@@ -181,6 +186,7 @@ export function recomputeRecord(
     recommendations: record.recommendations,
     pack,
     excludedSources: excludedSet,
+    assumptionsModified,
   })
 
   // Update hypothesis statuses from verified claims

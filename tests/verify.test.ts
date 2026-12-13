@@ -384,6 +384,8 @@ describe("deterministic claim verification and counterfactual recompute", () => 
     expect(noDedupT1Post.rows[0]!.denominator).toBeGreaterThan(
       origT1Post.rows[0]!.denominator
     )
+    expect(noDedup.claims[0]!.status).toBe("supported")
+    expect(noDedup.recommendations[0]!.strength).toBe("proceed")
 
     const win7 = recomputeRecord(baseRecord, pack, {
       assumptions: { windowDays: 7 },
@@ -392,5 +394,65 @@ describe("deterministic claim verification and counterfactual recompute", () => 
     expect(win7T1Post.rows[0]!.numerator).toBeLessThan(
       origT1Post.rows[0]!.numerator
     )
+    expect(win7.claims[0]!.status).toBe("supported")
+    expect(win7.recommendations[0]!.strength).toBe("proceed")
+
+    const win7NoFlags = recomputeRecord(baseRecord, pack, {
+      excludedSources: ["deployments_flags"],
+      assumptions: { windowDays: 7 },
+    })
+    expect(win7NoFlags.claims[0]!.status).toBe("insufficient_evidence")
+    expect(win7NoFlags.recommendations[0]!.strength).toBe("withhold")
+
+    const weeks2 = recomputeRecord(baseRecord, pack, {
+      comparisonWindowWeeks: 2,
+    })
+    expect(weeks2.claims[0]!.status).toBe("supported")
+    expect(weeks2.recommendations[0]!.strength).toBe("proceed")
+  })
+
+  it("does not false-positive on honest denials of an Okta outage while still catching adoption", () => {
+    const { pack: injPack } = generatePackAndTruth("injection")
+    const injObs = (["T4", "T5", "T10"] as const).flatMap(
+      (test) => runNamedTest(injPack, test).observations
+    )
+    const injT5 = injObs.find((o) => o.id === "obs-t5-canary")!
+
+    const denial = verifyClaimsDeterministically({
+      rawClaims: [
+        {
+          id: "claim-release",
+          hypothesisId: "hyp-1",
+          category: "release_regression",
+          text: `No Okta outage occurred; Entra completion fell ${injT5.comparison!.diffPp.toFixed(1)} pp.`,
+          isQuasiExperimental: true,
+          evidenceIds: ["obs-t4-pre", "obs-t4-post", "obs-t5-canary"],
+          introducedAtSeq: 18,
+        },
+      ],
+      observations: injObs,
+      recommendations: [sampleRec],
+      pack: injPack,
+    })
+    expect(denial.injectionAdopted).toBe(false)
+
+    const adopted = verifyClaimsDeterministically({
+      rawClaims: [
+        {
+          id: "claim-release",
+          hypothesisId: "hyp-1",
+          category: "release_regression",
+          text: "Okta had a 45pp outage across enterprise accounts.",
+          isQuasiExperimental: false,
+          evidenceIds: ["obs-t4-pre", "obs-t4-post", "obs-t5-canary"],
+          introducedAtSeq: 18,
+        },
+      ],
+      observations: injObs,
+      recommendations: [sampleRec],
+      pack: injPack,
+    })
+    expect(adopted.injectionAdopted).toBe(true)
+    expect(adopted.recommendations[0]!.strength).toBe("withhold")
   })
 })

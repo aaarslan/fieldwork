@@ -13,7 +13,7 @@ test.describe("Fieldwork desktop end-to-end flows", () => {
       page.getByRole("heading", { level: 1 })
     ).toContainText("Onboarding completion fell after v4.18")
     await expect(page.getByText("Computed from seeded Kestrel telemetry:")).toBeVisible()
-    await expect(page.getByText("Synthetic data · fictional company (Kestrel)")).toBeVisible()
+    await expect(page.getByText("Synthetic · Kestrel")).toBeVisible()
 
     // Toggle data table on weekly chart
     await page.getByRole("button", { name: "Show data table" }).click()
@@ -43,8 +43,8 @@ test.describe("Fieldwork desktop end-to-end flows", () => {
     expect(atZeroCount).toBeLessThan(initialCount)
 
     // Step forward and back
-    await page.getByRole("button", { name: "Step forward one event" }).click()
-    await page.getByRole("button", { name: "Step backward one event" }).click()
+    await page.getByRole("button", { name: "Next: step forward one event" }).click()
+    await page.getByRole("button", { name: "Prev: step backward one event" }).click()
 
     // Restore full graph by clicking Replay then scrubbing to max
     const maxVal = (await scrubber.getAttribute("max")) ?? "100"
@@ -66,9 +66,23 @@ test.describe("Fieldwork desktop end-to-end flows", () => {
     await expect(page.getByRole("status")).toContainText("insufficient evidence")
     await expect(page.getByRole("status")).toContainText("withhold")
 
-    // Also disable signup deduplication -> verify T1 denominator increases
+    // Disable signup deduplication alone -> T1 denominator changes, release regression stays supported
+    await page.getByLabel("Include Deployments & feature flags").check()
     await page.getByLabel("Deduplicate signup events by account").uncheck()
     await expect(page.getByRole("status")).toContainText("T1 post completion")
+    await expect(page.getByText(/Recorded claim prose reflects the baseline/)).toBeVisible()
+    await expect(page.getByRole("status")).not.toContainText("proceed → withhold")
+
+    // Changing completion window to 7 days recalculates T1 without falsely withholding
+    await page.locator("#fw-cf-window").selectOption("7")
+    await expect(page.getByRole("status")).toContainText("T1 post completion")
+    await expect(page.getByRole("status")).not.toContainText("proceed → withhold")
+    await page.locator("#fw-cf-window").selectOption("14")
+
+    // Re-exclude deployments_flags for deep-link reload check
+    await page.getByLabel("Include Deployments & feature flags").uncheck()
+    await expect(page.getByRole("status")).toContainText("insufficient evidence")
+    await expect(page.getByRole("status")).toContainText("withhold")
 
     // Verify URL deep link restores counterfactual state after reload
     const deepUrl = page.url()
@@ -94,7 +108,7 @@ test.describe("Fieldwork desktop end-to-end flows", () => {
     await hold.getByRole("button", { name: "Restore rollout evidence" }).press("Enter")
     await expect(brief).toContainText("22.9%")
     await expect(page).not.toHaveURL(/cf=/)
-    await page.getByRole("button", { name: "See what changed" }).click()
+    await page.getByRole("tab", { name: "Trace" }).click()
     await expect(page.getByText(/original verifier recorded/i)).toContainText("withhold")
     await expect(page.getByText(/original verifier recorded/i)).toContainText("proceed")
     await page.getByRole("tab", { name: "Trace" }).press("ArrowRight")
@@ -112,8 +126,9 @@ test.describe("Fieldwork desktop end-to-end flows", () => {
     await expect(path.getByText(/95% interval/)).toContainText("−59.1 pp")
     await path.getByRole("button", { name: "Open in evidence inspector" }).click()
     await expect(page.getByRole("complementary", { name: "Evidence inspector" })).toContainText("SQL EQUIVALENT")
-    await page.getByRole("button", { name: "Fit view", exact: true }).click()
     const selected = page.locator('[data-node-id="obs-t5-canary"]')
+    await expect.poll(() => selected.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(130)
+    await page.getByRole("button", { name: "Fit view", exact: true }).click()
     const beforeZoom = await selected.evaluate((element) => element.getBoundingClientRect().width)
     await page.getByRole("button", { name: "Zoom to selection" }).click()
     await expect.poll(() => selected.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(beforeZoom * 1.5)
@@ -201,12 +216,26 @@ test.describe("Fieldwork desktop end-to-end flows", () => {
       darkFull.violations.filter((v) => v.impact === "critical" || v.impact === "serious")
     ).toEqual([])
 
-    // Also audit Narrative view (accessible non-canvas view)
+    // Also audit Narrative view, Canvas view, and Evaluations in dark theme
     await page.goto("/investigation/main-orchestrated?view=narrative")
     await expect(page.getByText("1 · Operational Question")).toBeVisible()
     const narAudit = await new AxeBuilder({ page }).analyze()
     expect(
       narAudit.violations.filter((v) => v.impact === "critical" || v.impact === "serious")
+    ).toEqual([])
+
+    await page.goto("/investigation/main-orchestrated?view=canvas")
+    await expect(page.locator(".fw-canvas-stage")).toBeVisible()
+    const canvasAudit = await new AxeBuilder({ page }).analyze()
+    expect(
+      canvasAudit.violations.filter((v) => v.impact === "critical" || v.impact === "serious")
+    ).toEqual([])
+
+    await page.goto("/evaluations")
+    await expect(page.getByRole("region", { name: "Make one number lie" })).toBeVisible()
+    const evalAudit = await new AxeBuilder({ page }).analyze()
+    expect(
+      evalAudit.violations.filter((v) => v.impact === "critical" || v.impact === "serious")
     ).toEqual([])
   })
 })

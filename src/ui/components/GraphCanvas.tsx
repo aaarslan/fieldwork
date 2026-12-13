@@ -226,12 +226,50 @@ function GraphCanvasInner({
     [layout.orderedNodeIds, visibleNodeIdSet]
   )
 
+  const selectedNodeIdRef = useRef(selectedNodeId)
+  useEffect(() => {
+    selectedNodeIdRef.current = selectedNodeId
+  }, [selectedNodeId])
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void fitView({ padding: 0.14, duration: reducedMotion ? 0 : 220 })
+      const duration = reducedMotion ? 0 : 220
+      const currentSelected = selectedNodeIdRef.current
+
+      if (graphMode === "focused") {
+        // Focus on the selected node or primary evidence anchor at a legible landing zoom.
+        const anchorId =
+          (currentSelected &&
+            graph.nodes.some((n) => n.id === currentSelected) &&
+            currentSelected) ||
+          graph.nodes.find((n) => n.id === "obs-t5-canary")?.id ||
+          graph.nodes.find((n) => n.nodeType === "recommendation")?.id ||
+          null
+
+        if (anchorId) {
+          const focusIds = new Set<string>([anchorId])
+          for (const edge of graph.edges) {
+            if (edge.target === anchorId && focusIds.size < 4) {
+              focusIds.add(edge.source)
+            } else if (edge.source === anchorId && focusIds.size < 4) {
+              focusIds.add(edge.target)
+            }
+          }
+          void fitView({
+            nodes: Array.from(focusIds).map((id) => ({ id })),
+            padding: 0.22,
+            minZoom: 0.58,
+            maxZoom: 0.96,
+            duration,
+          })
+          return
+        }
+      }
+
+      void fitView({ padding: 0.14, duration })
     }, 60)
     return () => window.clearTimeout(timer)
-  }, [graph, fitView, reducedMotion])
+  }, [graph, graphMode, fitView, reducedMotion])
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (visibleOrderedIds.length === 0) return
@@ -340,6 +378,18 @@ function GraphCanvasInner({
             pannable
             zoomable
             nodeStrokeWidth={2}
+            nodeColor={(node) => {
+              const data = node.data as FlowNodeData | undefined
+              if (data?.isSelected) return "var(--yellow)"
+              if (data?.status === "supported" || data?.status === "proceed" || data?.status === "ok") {
+                return "var(--teal)"
+              }
+              if (data?.status === "contradicted" || data?.status === "withhold" || data?.status === "unavailable") {
+                return "var(--rust)"
+              }
+              return "var(--fg-2)"
+            }}
+            maskColor="rgb(28 22 19 / 0.22)"
             style={{
               background: "var(--surface-2)",
               border: "1.5px solid var(--line)",

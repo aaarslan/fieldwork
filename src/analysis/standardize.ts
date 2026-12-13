@@ -5,16 +5,25 @@ import { round2, round4 } from "./stats"
 export function computeMixAdjustedComparison(
   preAccounts: MaterializedAccount[],
   postAccounts: MaterializedAccount[],
-  completedFn: (acc: MaterializedAccount) => boolean
+  completedFn: (acc: MaterializedAccount) => boolean,
+  options?: {
+    preDenomFn?: (acc: MaterializedAccount) => number
+    postDenomFn?: (acc: MaterializedAccount) => number
+  }
 ): MixAdjustmentSummary {
   const stratumKey = (a: MaterializedAccount) => `${a.plan}::${a.channel}`
+  const preWeight = options?.preDenomFn ?? (() => 1)
+  const postWeight = options?.postDenomFn ?? (() => 1)
 
   const preTotals = new Map<string, { num: number; den: number }>()
   let preNum = 0
+  let preDen = 0
   for (const acc of preAccounts) {
     const k = stratumKey(acc)
+    const w = preWeight(acc)
     const entry = preTotals.get(k) ?? { num: 0, den: 0 }
-    entry.den += 1
+    entry.den += w
+    preDen += w
     if (completedFn(acc)) {
       entry.num += 1
       preNum += 1
@@ -24,10 +33,13 @@ export function computeMixAdjustedComparison(
 
   const postTotals = new Map<string, { num: number; den: number }>()
   let postNum = 0
+  let postDen = 0
   for (const acc of postAccounts) {
     const k = stratumKey(acc)
+    const w = postWeight(acc)
     const entry = postTotals.get(k) ?? { num: 0, den: 0 }
-    entry.den += 1
+    entry.den += w
+    postDen += w
     if (completedFn(acc)) {
       entry.num += 1
       postNum += 1
@@ -35,8 +47,8 @@ export function computeMixAdjustedComparison(
     postTotals.set(k, entry)
   }
 
-  const rawPreRate = preAccounts.length > 0 ? preNum / preAccounts.length : 0
-  const rawPostRate = postAccounts.length > 0 ? postNum / postAccounts.length : 0
+  const rawPreRate = preDen > 0 ? preNum / preDen : 0
+  const rawPostRate = postDen > 0 ? postNum / postDen : 0
 
   let weightSum = 0
   let weightedPost = 0

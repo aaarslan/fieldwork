@@ -34,6 +34,17 @@ test.describe("Fieldwork mobile experience", () => {
     await expect(page.locator(".fw-canvas-stage")).toBeVisible()
     expect(graphRequests).toHaveLength(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(4)
+
+    // Charts tab SVGs stay contained inside the mobile viewport width
+    await page.getByRole("tab", { name: "Charts" }).click()
+    const chartSvgs = page.locator(".fw-charts-grid svg")
+    await expect(chartSvgs).toHaveCount(3)
+    const viewportW = page.viewportSize()!.width
+    const maxSvgWidth = await chartSvgs.evaluateAll((svgs) =>
+      Math.max(...svgs.map((svg) => svg.getBoundingClientRect().width))
+    )
+    expect(maxSvgWidth).toBeLessThanOrEqual(viewportW)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(4)
   })
 
   test("verifier lab rejects misattributed arm pairs and reversed groups on phone without overflow", async ({

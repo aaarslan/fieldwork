@@ -66,8 +66,8 @@ export function LandingPage() {
               completion dropped{" "}
               <span className="mono">
                 <strong>{computed.comp.diffPp.toFixed(1)} pp</strong>
-              </span>{" "}
-              — from{" "}
+              </span>
+              , from{" "}
               <span className="mono">
                 {(computed.comp.rateA * 100).toFixed(1)}% ({computed.comp.numeratorA}/
                 {computed.comp.denominatorA})
@@ -137,7 +137,6 @@ export function LandingPage() {
         </h2>
         <div className="fw-steps-grid">
           <article className="fw-card">
-            <span className="fw-step-num">01</span>
             <h3 className="fw-h3">Inspect the evidence graph</h3>
             <p style={{ margin: 0, color: "var(--fg-2)", fontSize: "0.92rem" }}>
               Follow how hypotheses, deterministic queries, competing explanations, and
@@ -146,7 +145,6 @@ export function LandingPage() {
             </p>
           </article>
           <article className="fw-card">
-            <span className="fw-step-num">02</span>
             <h3 className="fw-h3">Verify every number deterministically</h3>
             <p style={{ margin: 0, color: "var(--fg-2)", fontSize: "0.92rem" }}>
               An independent verifier checks evidence IDs, numeric grounding, causal verb
@@ -155,7 +153,6 @@ export function LandingPage() {
             </p>
           </article>
           <article className="fw-card">
-            <span className="fw-step-num">03</span>
             <h3 className="fw-h3">Challenge assumptions live</h3>
             <p style={{ margin: 0, color: "var(--fg-2)", fontSize: "0.92rem" }}>
               Drop a data source, disable signup deduplication, or change the completion

@@ -4,6 +4,7 @@ import { sha256Hex } from "@/data/prng"
 import { CompactPackSchema } from "@/domain/schemas"
 import { runBaselineInvestigation } from "@/agents/baseline"
 import { runOrchestratedInvestigation } from "@/agents/orchestrate"
+import { resolveConfiguredModel } from "@/agents/roles"
 
 export interface RateLimiterBinding {
   limit(options: { key: string }): Promise<{ success: boolean }>
@@ -15,6 +16,7 @@ export interface AssetsBinding {
 
 export interface WorkerEnv {
   OPENAI_API_KEY?: string
+  OPENAI_MODEL?: string
   FIELDWORK_OPERATOR_TOKEN_SHA256?: string
   LIVE_RATE_LIMITER?: RateLimiterBinding
   ASSETS?: AssetsBinding
@@ -133,6 +135,16 @@ export async function handleApiRequest(
           )
         }
       } catch (err) {
+        if (request.headers.get("CF-Connecting-IP")) {
+          console.error("Rate limiter unavailable on edge request:", err)
+          return jsonResponse(
+            {
+              error: "Rate limiter temporarily unavailable. Please retry shortly.",
+              code: "rate_limiter_unavailable",
+            },
+            503
+          )
+        }
         console.warn("Rate limiter unavailable in local environment:", err)
       }
     }
@@ -180,7 +192,15 @@ export async function handleApiRequest(
 
     const pack = getMainPack()
     const runId = `live-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+    const model = resolveConfiguredModel(env.OPENAI_MODEL)
     const encoder = new TextEncoder()
+    const runAbort = new AbortController()
+    const onRequestAbort = () => runAbort.abort()
+    if (request.signal.aborted) {
+      runAbort.abort()
+    } else {
+      request.signal.addEventListener("abort", onRequestAbort, { once: true })
+    }
 
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -207,12 +227,13 @@ export async function handleApiRequest(
           },
           pack,
           apiKey,
+          model,
           executionMode: "live-model",
           budget: {
             maxToolCalls: 40,
             maxTurnsPerAgent: 10,
             wallClockMs: 150_000,
-            signal: request.signal,
+            signal: runAbort.signal,
           },
           onEvent: (event) => {
             writeLine({ type: "event", event })
@@ -238,6 +259,13 @@ export async function handleApiRequest(
               // already closed
             }
           })
+          .finally(() => {
+            request.signal.removeEventListener("abort", onRequestAbort)
+          })
+      },
+      cancel() {
+        runAbort.abort()
+        request.signal.removeEventListener("abort", onRequestAbort)
       },
     })
 

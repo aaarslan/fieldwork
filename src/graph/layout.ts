@@ -32,10 +32,10 @@ export function computeDeterministicLayout(model: GraphModel): LayoutResult {
   g.setDefaultEdgeLabel(() => ({}))
   g.setGraph({
     rankdir: "LR",
-    nodesep: 38,
-    ranksep: 92,
-    marginx: 32,
-    marginy: 32,
+    nodesep: 24,
+    ranksep: 68,
+    marginx: 24,
+    marginy: 24,
   })
 
   for (const node of model.nodes) {

@@ -17,13 +17,13 @@ All Fieldwork datasets represent **Kestrel**, a fictional B2B project-planning S
 
 ### Planted Mechanisms
 
-1. **True software regression (`release_regression` — supported):**
+1. **True software regression (`release_regression`: supported):**
    - `web-auth-gateway` `v4.18.0` deployed `2026-09-15 10:00 UTC` with feature flag `auth.sso_redirect_v2` targeting `sso_required == true`.
    - Rollout schedule: `50%` by deterministic `account_id` FNV-1a hash bucket on `2026-09-15`, promoted to `100%` on `2026-09-22`, no rollback.
    - Effect when exposed: Microsoft **Entra** `identity_configured` step success drops from `0.95` to `0.48`; **Okta** nudges from `0.95` to `0.90` (small and statistically ambiguous at cohort size); **Google** unaffected (`0.95`).
    - Observed telemetry realization: aggregate 14d completion drops `-9.1 pp` (`49.6% -> 40.6%`), Entra SSO drops `-23.3 pp` (`64.9% -> 41.6%`), and the Sep 15–21 50% canary quasi-experiment (T5) shows `-42.0 pp` (`22.9%` exposed vs `64.9%` unexposed, 95% Newcombe CI `[-59.1, -19.2] pp`).
 
-2. **Competing acquisition confounder (`mix_shift` — partially_supported):**
+2. **Competing acquisition confounder (`mix_shift`: partially_supported):**
    - Paid-social acquisition campaign (`2026-09-10..2026-10-10`) triples lower-converting `self_serve` `paid_social` volume (~18% baseline completion).
    - Direct channel × plan standardization (T3) shows mix shift explains `-5.1 pp` of the `-9.1 pp` drop, leaving `-3.9 pp` within existing segments.
 

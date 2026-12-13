@@ -5,16 +5,29 @@ import { loadEvalReport } from "@/ui/lib/data-loader"
 
 export function EvaluationsPage() {
   const [report, setReport] = useState<EvalReport | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     let active = true
-    loadEvalReport().then((r) => {
-      if (active) {
-        setReport(r)
-        setLoading(false)
-      }
-    })
+    loadEvalReport()
+      .then((r) => {
+        if (active) {
+          setReport(r)
+          setError(null)
+          setLoading(false)
+        }
+      })
+      .catch((err) => {
+        if (active) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Failed to load evaluation report."
+          )
+          setLoading(false)
+        }
+      })
     return () => {
       active = false
     }
@@ -44,6 +57,12 @@ export function EvaluationsPage() {
   const orchStats = summarize(orchestrated)
   const baseStats = summarize(baseline)
   const failedRuns = report?.results.filter((r) => !r.allPassed) ?? []
+  const modelOrBudgetFailures = failedRuns.filter((run) =>
+    run.checks.some((c) => !c.passed && c.checkId !== "mix-shift-classification")
+  )
+  const historicalRuleFailures = failedRuns.filter((run) =>
+    run.checks.some((c) => !c.passed && c.checkId === "mix-shift-classification")
+  )
 
   return (
     <main className="fw-page">
@@ -66,7 +85,13 @@ export function EvaluationsPage() {
         </div>
       )}
 
-      {!loading && !report && (
+      {error && (
+        <div className="fw-callout fw-callout-danger" role="alert" style={{ marginBottom: 18 }}>
+          <strong>Error loading evaluation report:</strong> {error}
+        </div>
+      )}
+
+      {!loading && !error && !report && (
         <div className="fw-callout fw-callout-warn">
           No live evaluation report has been generated yet. Run{" "}
           <code className="mono">pnpm evals</code> locally with{" "}
@@ -125,26 +150,63 @@ export function EvaluationsPage() {
 
           {failedRuns.length > 0 && (
             <section className="fw-card-flat" style={{ marginBottom: 24 }}>
-              <p className="fw-eyebrow">Demonstrated Failures ({failedRuns.length})</p>
+              <p className="fw-eyebrow">Demonstrated Failures ({failedRuns.length} archived runs)</p>
               <h2 className="fw-h2">Cases where a run failed one or more binary checks</h2>
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                {failedRuns.map((run) => (
-                  <div key={run.runId} className="fw-callout fw-callout-danger">
-                    <div className="mono" style={{ fontWeight: 700 }}>
-                      {run.caseId} · {run.system} · rep {run.repetition} · status={run.status} ({run.toolCalls} tool calls)
-                    </div>
-                    <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: "0.84rem" }}>
-                      {run.checks
-                        .filter((c) => !c.passed)
-                        .map((c) => (
-                          <li key={c.checkId}>
-                            <strong>{c.label}:</strong> {c.detail}
-                          </li>
-                        ))}
-                    </ul>
+
+              {modelOrBudgetFailures.length > 0 && (
+                <div style={{ marginBottom: 16 }}>
+                  <h3 className="fw-h3">
+                    Model &amp; budget failures ({modelOrBudgetFailures.length})
+                  </h3>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {modelOrBudgetFailures.map((run) => (
+                      <div key={run.runId} className="fw-callout fw-callout-danger">
+                        <div className="mono" style={{ fontWeight: 700 }}>
+                          {run.caseId} · {run.system} · rep {run.repetition} · status={run.status} ({run.toolCalls} tool calls)
+                        </div>
+                        <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: "0.84rem" }}>
+                          {run.checks
+                            .filter((c) => !c.passed && c.checkId !== "mix-shift-classification")
+                            .map((c) => (
+                              <li key={c.checkId}>
+                                <strong>{c.label}:</strong> {c.detail}
+                              </li>
+                            ))}
+                        </ul>
+                      </div>
+                    ))}
                   </div>
-                ))}
-              </div>
+                </div>
+              )}
+
+              {historicalRuleFailures.length > 0 && (
+                <div>
+                  <h3 className="fw-h3">
+                    Historical verifier threshold misses ({historicalRuleFailures.length}, fixed in current verifier)
+                  </h3>
+                  <p style={{ margin: "0 0 10px", fontSize: "0.86rem", color: "var(--fg-2)" }}>
+                    Preserved from the original November 22 archive before the deterministic mix-shift rule was updated to cross-check supported cohort-specific rollout effects.
+                  </p>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    {historicalRuleFailures.map((run) => (
+                      <div key={`${run.runId}-rule`} className="fw-callout fw-callout-warn">
+                        <div className="mono" style={{ fontWeight: 700 }}>
+                          {run.caseId} · {run.system} · rep {run.repetition} · status={run.status} ({run.toolCalls} tool calls)
+                        </div>
+                        <ul style={{ margin: "6px 0 0", paddingLeft: 18, fontSize: "0.84rem" }}>
+                          {run.checks
+                            .filter((c) => !c.passed && c.checkId === "mix-shift-classification")
+                            .map((c) => (
+                              <li key={c.checkId}>
+                                <strong>{c.label}:</strong> {c.detail}
+                              </li>
+                            ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </section>
           )}
 

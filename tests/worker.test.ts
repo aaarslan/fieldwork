@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import fs from "node:fs"
 import path from "node:path"
 import { sha256Hex } from "@/data/prng"
+import { DEFAULT_MODEL, resolveConfiguredModel } from "@/agents/roles"
 import {
   constantTimeEqualHex,
   handleApiRequest,
@@ -111,6 +112,43 @@ describe("Cloudflare Worker API security & auth boundaries", () => {
       env
     )
     expect(res.status).toBe(400)
+  })
+
+  it("returns 405 on GET /api/live/runs, 503 when edge rate limiter throws, and respects OPENAI_MODEL", async () => {
+    const methodRes = await handleApiRequest(
+      new Request("https://fieldwork.test/api/live/runs", { method: "GET" }),
+      {}
+    )
+    expect(methodRes.status).toBe(405)
+    expect(methodRes.headers.get("Allow")).toBe("POST")
+
+    const edgeFailRes = await handleApiRequest(
+      new Request("https://fieldwork.test/api/live/runs", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "CF-Connecting-IP": "203.0.113.10",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ question: "Why did onboarding drop?" }),
+      }),
+      {
+        OPENAI_API_KEY: "sk-test-placeholder",
+        FIELDWORK_OPERATOR_TOKEN_SHA256: tokenHash,
+        LIVE_RATE_LIMITER: {
+          async limit() {
+            throw new Error("edge binding error")
+          },
+        },
+      }
+    )
+    expect(edgeFailRes.status).toBe(503)
+    const body = (await edgeFailRes.json()) as { code: string }
+    expect(body.code).toBe("rate_limiter_unavailable")
+
+    expect(resolveConfiguredModel(undefined)).toBe(DEFAULT_MODEL)
+    expect(resolveConfiguredModel("  ")).toBe(DEFAULT_MODEL)
+    expect(resolveConfiguredModel("gpt-5.4")).toBe("gpt-5.4")
   })
 
   it("never bundles OPENAI_API_KEY, sk- keys, or @openai/agents into browser assets", () => {

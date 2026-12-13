@@ -8,6 +8,7 @@ import { buildInvestigationGraph } from "@/graph/build"
 import { EvidenceInspector } from "@/ui/components/EvidenceInspector"
 import { GraphCanvas } from "@/ui/components/GraphCanvas"
 import { TraceSwimlaneChart } from "@/ui/components/Charts"
+import { navigate } from "@/ui/lib/router"
 
 const DEFAULT_LIVE_QUESTION =
   "Onboarding completion fell after v4.18. What changed, which customers were affected, and what should we do next?"
@@ -159,11 +160,21 @@ export function LivePage() {
       {liveConfigured === false && (
         <div className="fw-callout fw-callout-warn" role="status" style={{ marginBottom: 18 }}>
           <strong>Preview mode (public replay only):</strong> Live model execution is
-          intentionally not configured on this preview deployment (<code>POST /api/live/runs</code>{" "}
+          intentionally not configured on this public deployment (<code>POST /api/live/runs</code>{" "}
           returns HTTP 503). To run live investigations locally, configure{" "}
           <code>OPENAI_API_KEY</code> and <code>FIELDWORK_OPERATOR_TOKEN_SHA256</code> in{" "}
-          <code>.dev.vars</code> and start <code>pnpm dev:worker</code>.
-          {" "}<a href="/investigation/main-orchestrated">Open the recorded investigation</a>.
+          <code>.dev.vars</code> and start <code>pnpm dev:worker</code>.{" "}
+          <a
+            href="/investigation/main-orchestrated"
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
+              e.preventDefault()
+              navigate("/investigation/main-orchestrated")
+            }}
+          >
+            Open the recorded investigation
+          </a>
+          .
         </div>
       )}
 
@@ -260,7 +271,7 @@ export function LivePage() {
       )}
 
       {record && graph && (
-        <section style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 360px", gap: 14 }}>
+        <section className="fw-live-result-grid">
           <GraphCanvas
             graph={graph}
             playbackSeq={9999}

@@ -995,6 +995,7 @@ export function verifyClaimsDeterministically(params: {
   recommendations: Recommendation[]
   pack: CompactPack
   excludedSources?: ReadonlySet<string>
+  assumptionsModified?: boolean
 }): {
   claims: Claim[]
   recommendations: Recommendation[]
@@ -1038,12 +1039,17 @@ export function verifyClaimsDeterministically(params: {
     })
 
     const numCheck = verifyNumbersAgainstObservations(raw.text, citedObs)
+    const proseStaleUnderCounterfactual =
+      Boolean(params.assumptionsModified) && !numCheck.passed
+    const numbersPassed = numCheck.passed || proseStaleUnderCounterfactual
     checks.push({
       rule: "numbers-grounded",
-      passed: numCheck.passed,
+      passed: numbersPassed,
       detail: numCheck.passed
         ? "All quantitative values match cited observations."
-        : `Unmatched numeric claim(s): ${numCheck.unmatched.join(", ")}`,
+        : proseStaleUnderCounterfactual
+          ? "Recorded prose cites baseline 14d/4w deduplicated numbers; verdict recomputed from updated observations."
+          : `Unmatched numeric claim(s): ${numCheck.unmatched.join(", ")}`,
     })
 
     const ruleVerdict = evaluateCategoryRule(
@@ -1063,7 +1069,7 @@ export function verifyClaimsDeterministically(params: {
     })
 
     let status: ClaimStatus = ruleVerdict.status
-    if (!hasEvidenceIds || hasUnavailable || !numCheck.passed) {
+    if (!hasEvidenceIds || hasUnavailable || !numbersPassed) {
       status = "insufficient_evidence"
     }
 

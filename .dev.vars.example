@@ -1,4 +1,6 @@
 # Copy to .dev.vars for local wrangler dev testing of protected live mode.
-# Never commit .dev.vars or upload these values to preview deployments.
+# Never commit .dev.vars or upload these values to public deployments.
 OPENAI_API_KEY=
 FIELDWORK_OPERATOR_TOKEN_SHA256=
+# Optional model override for live runs (defaults to DEFAULT_MODEL in src/agents/roles.ts)
+# OPENAI_MODEL=
