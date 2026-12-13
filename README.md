@@ -2,7 +2,7 @@
 
 **An interactive applied-AI reference workbench for inspecting, verifying, and challenging multi-agent investigations.**
 
-**Live sandbox (zero API keys):** https://fieldwork.arslan-abdallah-3e4.workers.dev
+**Live sandbox (zero API keys):** https://fieldwork.aaarslan.com
 
 Fieldwork is a full-stack reference implementation built with TypeScript, React 19, React Flow (`@xyflow/react`), `@dagrejs/dagre`, Zod 4, the OpenAI Agents SDK (`@openai/agents`), and Cloudflare Workers. Everything in the public sandbox runs client-side with **zero API keys** and **zero inference spend**.
 
